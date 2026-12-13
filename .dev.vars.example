@@ -1,0 +1,3 @@
+BOT_TOKEN="123456:replace-with-your-bot-token"
+WEBHOOK_SECRET="replace-with-random-secret"
+TURNSTILE_SECRET_KEY="replace-with-turnstile-secret-key"

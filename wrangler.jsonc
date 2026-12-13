@@ -1,0 +1,51 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tg-captcha-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-06",
+  "routes": [
+    { "pattern": "captcha.example.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tg-captcha-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_COORDINATOR",
+        "class_name": "ChatCoordinator"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["ChatCoordinator"]
+    }
+  ],
+  "triggers": {
+    "crons": ["0 4 * * *"]
+  },
+  "vars": {
+    "BOT_USERNAME": "your_bot_username",
+    "ADMIN_IDS": "",
+    "LOG_CHANNEL_ID": "",
+    "PUBLIC_URL": "https://captcha.example.com",
+    "TURNSTILE_SITE_KEY": "replace-with-site-key",
+    "TURNSTILE_VERIFY_URL": "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    "MINIAPP_INIT_DATA_TTL": "86400",
+    "ENABLE_DOH_ASN_LOOKUP": "true"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
