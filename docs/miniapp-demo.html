@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telegram Mini App 交互预览 Demo — CAPTCHA &amp; Ad-Guard</title>
+  <style>
+    :root {
+      --bg: #efeff4;
+      --secondary-bg: #ffffff;
+      --surface: #f7f7fa;
+      --text: #111827;
+      --hint: #6b7280;
+      --btn: #2481cc;
+      --btn-text: #ffffff;
+      --danger: #e53935;
+      --success: #16a34a;
+      --warn: #d97706;
+      --border: rgba(15, 23, 42, 0.1);
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    body.dark {
+      --bg: #17212b;
+      --secondary-bg: #232e3c;
+      --surface: #1b2632;
+      --text: #f3f4f6;
+      --hint: #8b9bb0;
+      --btn: #5288c1;
+      --btn-text: #ffffff;
+      --danger: #ef5350;
+      --success: #22c55e;
+      --warn: #f59e0b;
+      --border: rgba(255, 255, 255, 0.09);
+      --shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0b1120;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px 12px 32px;
+    }
+
+    .demo-bar {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      color: #cbd5e1;
+      font-size: 12px;
+    }
+
+    .demo-bar button {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .demo-bar button:hover { background: #334155; }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg);
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: max-width 0.2s ease;
+    }
+
+    body.wide .phone-frame,
+    body.wide .demo-bar { max-width: 760px; }
+
+    .tg-header {
+      background: var(--secondary-bg);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tg-header-title {
+      font-weight: 700;
+      font-size: 15px;
+    }
+
+    .tg-header-sub {
+      font-size: 11px;
+      color: var(--hint);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .pill.ok { background: rgba(22, 163, 74, 0.14); color: var(--success); }
+    .pill.warn { background: rgba(217, 119, 6, 0.15); color: var(--warn); }
+    .pill.err { background: rgba(229, 57, 53, 0.15); color: var(--danger); }
+    .pill.info { background: rgba(36, 129, 204, 0.14); color: var(--btn); }
+
+    .app {
+      padding: 14px;
+      max-height: calc(100vh - 110px);
+      overflow-y: auto;
+    }
+
+    .hidden { display: none !important; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .tab {
+      flex: 1;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--secondary-bg);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .tab.active {
+      background: var(--btn);
+      color: var(--btn-text);
+      border-color: transparent;
+    }
+
+    .banner {
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .banner.ok { background: rgba(22, 163, 74, 0.14); color: var(--success); }
+    .banner.err { background: rgba(229, 57, 53, 0.15); color: var(--danger); }
+
+    h1 {
+      font-size: 16px;
+      margin: 2px 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    h2 {
+      font-size: 14px;
+      margin: 0 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .card {
+      background: var(--secondary-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field > span {
+      font-size: 12px;
+      color: var(--hint);
+      font-weight: 500;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    textarea { resize: vertical; min-height: 60px; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 0;
+      cursor: pointer;
+    }
+
+    .toggle-row .label-main { font-size: 13.5px; }
+    .toggle-row .label-sub { font-size: 11.5px; color: var(--hint); margin-top: 2px; }
+
+    .switch {
+      position: relative;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input { opacity: 0; width: 0; height: 0; }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: rgba(128, 128, 128, 0.35);
+      border-radius: 999px;
+      transition: background 0.18s;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.18s;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    .switch input:checked + .slider { background: var(--btn); }
+    .switch input:checked + .slider::before { transform: translateX(18px); }
+
+    .chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .chip.on {
+      background: rgba(36, 129, 204, 0.16);
+      border-color: var(--btn);
+      color: var(--btn);
+      font-weight: 600;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .row > input, .row > select { flex: 1; min-width: 120px; }
+
+    .btn {
+      padding: 8px 13px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn.primary { background: var(--btn); color: var(--btn-text); border-color: transparent; }
+    .btn.danger { background: var(--danger); color: #fff; border-color: transparent; }
+    .btn.sm { padding: 5px 9px; font-size: 12px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .list { display: flex; flex-direction: column; gap: 8px; }
+
+    .item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: var(--surface);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .item-body {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      word-break: break-word;
+      flex: 1;
+    }
+
+    .item-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .muted { color: var(--hint); font-size: 12px; }
+
+    .stat-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+
+    .stat-val { font-size: 18px; font-weight: 700; }
+    .stat-lbl { font-size: 11px; color: var(--hint); margin-top: 2px; }
+
+    .divider { height: 1px; background: var(--border); margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <span>📱 Telegram Mini App 离线交互 Demo（本地模拟数据）</span>
+    <div style="display:flex;gap:6px;">
+      <button type="button" id="btn-theme">🌙 暗色模式</button>
+      <button type="button" id="btn-width">↔️ 宽屏</button>
+    </div>
+  </div>
+
+  <div class="phone-frame">
+    <header class="tg-header">
+      <div>
+        <div class="tg-header-title">CAPTCHA &amp; Ad-Guard Bot</div>
+        <div class="tg-header-sub">Mini App · 已通过 Telegram initData 验签</div>
+      </div>
+      <span class="pill ok">● 实时鉴权</span>
+    </header>
+
+    <div class="app">
+      <nav id="tabs" class="tabs">
+        <button type="button" class="tab active" data-tab="chat">群组配置</button>
+        <button type="button" class="tab" data-tab="admin">Bot 管理</button>
+      </nav>
+
+      <div id="status-banner" class="banner hidden"></div>
+
+      <!-- ================= 群组配置面板 ================= -->
+      <section id="tab-chat">
+        <h1>
+          <span>云原生交流群 (-100198273645)</span>
+          <span class="pill info">群主权限</span>
+        </h1>
+
+        <form id="chat-form" class="card">
+          <h2><span>🛡 入群验证与基础防护</span><span class="pill ok">立即生效</span></h2>
+          <label class="field">
+            <span>验证方式</span>
+            <select name="challenge_type">
+              <option value="recaptcha" selected>Cloudflare Turnstile 网页验证</option>
+              <option value="math">数学题验证</option>
+              <option value="channel">关注指定频道验证</option>
+              <option value="choice">关注频道或答题二选一</option>
+            </select>
+          </label>
+          <div class="row">
+            <label class="field" style="flex:1">
+              <span>超时时间（秒）</span>
+              <input type="number" name="challenge_timeout" value="60" min="1" max="3600">
+            </label>
+            <label class="field" style="flex:1">
+              <span>超时处置</span>
+              <select name="challenge_timeout_action">
+                <option value="kick" selected>移出群组 (kick)</option>
+                <option value="ban">永久封禁 (ban)</option>
+              </select>
+            </label>
+            <label class="field" style="flex:1">
+              <span>答错处置</span>
+              <select name="challenge_failed_action">
+                <option value="kick" selected>移出群组 (kick)</option>
+                <option value="ban">永久封禁 (ban)</option>
+              </select>
+            </label>
+          </div>
+          <label class="toggle-row">
+            <div><div class="label-main">全局超时黑名单</div><div class="label-sub">超时账号 10 分钟内再入群自动踢出</div></div>
+            <span class="switch"><input type="checkbox" name="enable_global_blacklist" checked><span class="slider"></span></span>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">IP / ASN 声誉封锁</div><div class="label-sub">网页验证命中打码农场 CIDR/ASN 时静默拒绝</div></div>
+            <span class="switch"><input type="checkbox" name="enable_ip_reputation" checked><span class="slider"></span></span>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">拦截群外 Guest Bot</div><div class="label-sub">防御 Bot API 10.0 召唤群外机器人代发广告</div></div>
+            <span class="switch"><input type="checkbox" name="block_guest_bots" checked><span class="slider"></span></span>
+          </label>
+          <button type="submit" class="btn primary">保存入群验证配置</button>
+        </form>
+
+        <form id="guard-form" class="card">
+          <h2><span>🔥 反广告引擎与群防策略</span></h2>
+          <label class="toggle-row">
+            <div><div class="label-main">启用群内反广告引擎</div><div class="label-sub">富文本/隐藏链接/繁简归一/分段拼接/刷屏检测</div></div>
+            <span class="switch"><input type="checkbox" name="ad_guard_enabled" checked><span class="slider"></span></span>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">CAS 全网广告号黑名单</div><div class="label-sub">入群自动查 api.cas.chat（fail-open + 缓存）</div></div>
+            <span class="switch"><input type="checkbox" name="cas_enabled" checked><span class="slider"></span></span>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">昵称 / 简介 (Bio) 广告筛查</div><div class="label-sub">拦截「看我简介加微」类资料广告号</div></div>
+            <span class="switch"><input type="checkbox" name="profile_check_enabled" checked><span class="slider"></span></span>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">VPS / 账号卡段特化规则包</div><div class="label-sub">默认关闭；VPS/数码群可按需开启</div></div>
+            <span class="switch"><input type="checkbox" name="vps_preset_enabled"><span class="slider"></span></span>
+          </label>
+          <label class="field">
+            <span>Guest Bot 处置模式</span>
+            <select name="guest_bot_mode">
+              <option value="block_all" selected>严防（删回复 + 删召唤 + 封召唤者与 Bot）</option>
+              <option value="filter_only">仅送反广告检测（不封召唤者）</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>验证频道（频道验证模式使用）</span>
+            <input type="text" name="verification_channel" value="@cloud_native_news" placeholder="@your_channel">
+          </label>
+
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <div><div class="label-main">Workers AI 二次审核 (Llama 3.3 70B)</div><div class="label-sub">仅灰区消息触发，置信度 ≥ 95% 且含逐字证据才封禁</div></div>
+            <span class="switch"><input type="checkbox" name="ai_review_enabled" checked><span class="slider"></span></span>
+          </label>
+          <label class="field">
+            <span>AI 审核群主题（防误杀）</span>
+            <input type="text" name="ai_group_topic" value="云原生与 Serverless 技术交流群">
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">图片 OCR 广告识别</div><div class="label-sub">每小时最多 30 次，同图指纹自动命中缓存</div></div>
+            <span class="switch"><input type="checkbox" name="ocr_enabled"><span class="slider"></span></span>
+          </label>
+
+          <div class="divider"></div>
+          <div class="field">
+            <span>群内容锁（点击开关，禁止发送对应类型）</span>
+            <div id="locks-grid" class="chip-grid"></div>
+          </div>
+          <label class="toggle-row">
+            <div><div class="label-main">新人保护期禁止发外链（30 分钟）</div></div>
+            <span class="switch"><input type="checkbox" name="new_member_link_guard" checked><span class="slider"></span></span>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">新人保护期禁止发媒体（30 分钟）</div></div>
+            <span class="switch"><input type="checkbox" name="new_member_media_guard"><span class="slider"></span></span>
+          </label>
+
+          <div class="divider"></div>
+          <label class="toggle-row">
+            <div><div class="label-main">合并欢迎语卡片</div><div class="label-sub">5 分钟内新人自动合并为一条欢迎消息并附群规按钮</div></div>
+            <span class="switch"><input type="checkbox" name="welcome_enabled" checked><span class="slider"></span></span>
+          </label>
+          <label class="field">
+            <span>欢迎语模板（支持 {name}、{group}）</span>
+            <input type="text" name="welcome_message" value="👋 欢迎 {name} 加入 **{group}**！请先阅读群规。">
+          </label>
+          <label class="field">
+            <span>本群群规（/rules）</span>
+            <textarea name="rules_message">1. 禁止任何形式的兼职、刷单、引流与私聊广告；
+2. 提问请附带报错日志与最小复现；
+3. 友善交流，禁止人身攻击。</textarea>
+          </label>
+          <label class="toggle-row">
+            <div><div class="label-main">夜间静默（北京时间，到点恢复原权限）</div></div>
+            <span class="switch"><input type="checkbox" name="quiet_enabled"><span class="slider"></span></span>
+          </label>
+          <div class="row">
+            <input type="text" name="quiet_start" value="00:00" placeholder="开始 HH:MM">
+            <input type="text" name="quiet_end" value="08:00" placeholder="结束 HH:MM">
+          </div>
+
+          <div class="divider"></div>
+          <label class="field">
+            <span>本群关键词黑名单（逗号分隔）</span>
+            <input type="text" name="keywords_csv" value="日结,急招,兼职,刷单,看我简介,招代理,加微信,跑分">
+          </label>
+          <label class="field">
+            <span>域名黑名单（匹配子域名）</span>
+            <input type="text" name="domain_deny_csv" value="spam-farm.xyz,fake-bonus.top">
+          </label>
+          <label class="field">
+            <span>域名白名单</span>
+            <input type="text" name="domain_allow_csv" value="github.com,cloudflare.com">
+          </label>
+          <button type="submit" class="btn primary">保存反广告与群防配置</button>
+        </form>
+
+        <div class="card">
+          <h2><span>🚨 应急防轰炸 (Raid Mode)</span><span id="raid-pill" class="pill ok">未开启</span></h2>
+          <div id="raid-status" class="muted">当前状态：关闭（60 秒内入群 ≥ 6 人自动触发）</div>
+          <div class="row">
+            <button type="button" id="btn-raid-on" class="btn danger">手动开启 30 分钟</button>
+            <button type="button" id="btn-raid-off" class="btn">立即关闭</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span>🧪 规则试运行（只观察不处罚）</span></h2>
+          <div class="row">
+            <select id="trial-kind" style="max-width:110px">
+              <option value="keyword">关键词</option>
+              <option value="domain">域名</option>
+            </select>
+            <input id="trial-val" type="text" placeholder="输入试运行规则，如 免费领">
+            <button type="button" id="btn-add-trial" class="btn primary">添加</button>
+          </div>
+          <div id="trials-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2><span>📋 近期反广告处置 &amp; 任务队列</span></h2>
+          <div id="chat-modlogs" class="list"></div>
+        </div>
+      </section>
+
+      <!-- ================= Bot 管理面板 ================= -->
+      <section id="tab-admin" class="hidden">
+        <h1>
+          <span>Bot 全局管理面板</span>
+          <span class="pill err">Super Admin</span>
+        </h1>
+
+        <div class="card">
+          <h2><span>📊 全群健康总览</span><button type="button" id="btn-export-backup" class="btn sm primary">导出备份 JSON</button></h2>
+          <div class="stat-row">
+            <div class="stat-box"><div class="stat-val" id="stat-chats">3</div><div class="stat-lbl">管理群组</div></div>
+            <div class="stat-box"><div class="stat-val" id="stat-samples">2</div><div class="stat-lbl">待审样本</div></div>
+            <div class="stat-box"><div class="stat-val" id="stat-appeals">1</div><div class="stat-lbl">待审申诉</div></div>
+          </div>
+          <div id="overview-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2><span>🌐 跨群联防与误封一键撤销</span></h2>
+          <div class="row">
+            <input id="fed-chat-id" type="text" placeholder="群组 ID（如 -100198273645）">
+            <button type="button" id="btn-fed-add" class="btn primary">加入联防</button>
+          </div>
+          <div id="fed-groups-label" class="muted"></div>
+          <div id="fed-cases-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2><span>🧬 全局广告样本审核（强制预览票据）</span></h2>
+          <div class="row">
+            <select id="sample-kind" style="max-width:95px">
+              <option value="text">文字</option>
+              <option value="domain">域名</option>
+            </select>
+            <input id="sample-val" type="text" placeholder="输入广告特征（文字≥6字）">
+            <button type="button" id="btn-add-sample" class="btn primary">新增</button>
+          </div>
+          <div id="samples-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2><span>📩 误封申诉审核</span></h2>
+          <div id="appeals-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2><span>🧱 IP / ASN 封锁规则（网页验证）</span></h2>
+          <div class="row">
+            <input id="rule-input" type="text" placeholder="CIDR 或 ASN（如 108.187.4.0/24 / AS138995）">
+            <input id="rule-note" type="text" placeholder="备注">
+            <button type="button" id="btn-add-rule" class="btn primary">添加</button>
+          </div>
+          <div class="row">
+            <input id="rule-check-ip" type="text" placeholder="输入 IP 检测（试试 108.187.4.79）">
+            <button type="button" id="btn-check-ip" class="btn">检测</button>
+          </div>
+          <div id="rule-check-result" class="muted"></div>
+          <div id="rules-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2><span>🔎 验证日志 &amp; 按 IP 查人封禁</span></h2>
+          <div class="row">
+            <input id="ip-query" type="text" value="108.187.4.79" placeholder="输入 IP 查询通过记录">
+            <button type="button" id="btn-search-ip" class="btn">查询</button>
+          </div>
+          <div id="ip-result" class="list"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ---- Mock State (completely local in browser) ----
+      const LOCK_LABELS = [
+        ['link', '外链'], ['invite', '邀请链接'], ['forward', '转发'], ['inline', '内联Bot'],
+        ['photo', '图片'], ['video', '视频'], ['gif', 'GIF'], ['file', '文件'], ['audio', '语音'], ['sticker', '贴纸'],
+      ];
+      const state = {
+        raid: { active: false, reason: '' },
+        locks: { invite: true, forward: false },
+        trials: [
+          { id: 1, kind: 'keyword', value: '内部福利', hits: 4, example: '群里发个内部福利链接大家看看' },
+          { id: 2, kind: 'domain', value: 'short-url.click', hits: 2, example: '详情见 https://short-url.click/x9' },
+        ],
+        modLogs: [
+          { id: 101, action: 'ad-rule-ban', userId: 7823411, outcome: 'success', reason: '命中兼职/暴利引流组合特征（含隐藏按钮链接）', time: '2 分钟前' },
+          { id: 102, action: 'ai-ad-ban', userId: 7823990, outcome: 'success', reason: 'AI 二次确认广告 (97%): 引导私聊购买账号', time: '14 分钟前' },
+          { id: 103, action: 'federation-ban', userId: 7820012, outcome: 'failed', reason: 'Bot 缺少该群封禁成员权限（点击重试可恢复）', time: '31 分钟前', jobId: 'job-fail-1' },
+        ],
+        chats: [
+          { id: -100198273645, title: '云原生交流群', fed: true, pending: 0, failed: 1 },
+          { id: -100198273999, title: 'Cloudflare Workers 中文群', fed: true, pending: 0, failed: 0 },
+          { id: -100188812345, title: '个人测试群', fed: false, pending: 0, failed: 0 },
+        ],
+        fedCases: [
+          { id: 'fc_175001', userId: 7823411, source: -100198273645, reason: '命中兼职/暴利引流组合特征', groups: [-100198273645, -100198273999], reversed: false },
+          { id: 'fc_174998', userId: 7811024, source: -100198273999, reason: 'CAS 全网广告号黑名单', groups: [-100198273999, -100198273645], reversed: true },
+        ],
+        samples: [
+          { id: 12, kind: 'text', value: '诚招线上刷单日结三百无押金', status: 'pending', normalHits: 0, adHits: 5 },
+          { id: 13, kind: 'text', value: '请问有没有便宜的服务器推荐', status: 'pending', normalHits: 2, adHits: 0 },
+          { id: 10, kind: 'domain', value: 'spam-farm.xyz', status: 'active', normalHits: 0, adHits: 11 },
+        ],
+        appeals: [
+          { id: 'ap_901', userId: 6601928, chatId: -100198273645, action: '昵称或简介含广告', status: 'pending', note: '已修改简介，之前误写了旧项目链接' },
+        ],
+        ipRules: [
+          { id: 5, kind: 'asn', label: 'AS138995', value: '138995', note: '已知东南亚打码农场 ASN', hits: 37 },
+          { id: 4, kind: 'cidr', label: '108.187.4.0/24', value: '108.187.4.0/24', note: '高频人工打码段', hits: 19 },
+        ],
+        ipPassed: {
+          '108.187.4.79': [
+            { groupId: -100198273645, title: '云原生交流群', users: [7823411, 7823419, 7823488] },
+            { groupId: -100198273999, title: 'Cloudflare Workers 中文群', users: [7823411] },
+          ],
+        },
+      };
+
+      const banner = document.getElementById('status-banner');
+      function showBanner(msg, ok = true) {
+        banner.textContent = msg;
+        banner.className = `banner ${ok ? 'ok' : 'err'}`;
+      }
+      function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+      function el(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text !== undefined) n.textContent = text;
+        return n;
+      }
+
+      // Theme & width toggles
+      document.getElementById('btn-theme').addEventListener('click', (e) => {
+        const dark = document.body.classList.toggle('dark');
+        e.target.textContent = dark ? '☀️ 亮色模式' : '🌙 暗色模式';
+      });
+      document.getElementById('btn-width').addEventListener('click', (e) => {
+        const wide = document.body.classList.toggle('wide');
+        e.target.textContent = wide ? '📱 手机宽度' : '↔️ 宽屏';
+      });
+
+      // Tabs
+      document.getElementById('tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('.tab');
+        if (!btn) return;
+        const tab = btn.dataset.tab;
+        for (const b of document.querySelectorAll('.tab')) b.classList.toggle('active', b === btn);
+        document.getElementById('tab-chat').classList.toggle('hidden', tab !== 'chat');
+        document.getElementById('tab-admin').classList.toggle('hidden', tab !== 'admin');
+      });
+
+      // Content lock chips
+      function renderLocks() {
+        const grid = document.getElementById('locks-grid');
+        clear(grid);
+        for (const [k, label] of LOCK_LABELS) {
+          const chip = el('span', `chip ${state.locks[k] ? 'on' : ''}`, `${state.locks[k] ? '🔒 ' : ''}${label}`);
+          chip.addEventListener('click', () => {
+            state.locks[k] = !state.locks[k];
+            renderLocks();
+          });
+          grid.append(chip);
+        }
+      }
+
+      // Forms
+      document.getElementById('chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        showBanner('✅ 入群验证配置已保存并立即生效（Demo）');
+      });
+      document.getElementById('guard-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        showBanner('✅ 反广告引擎、词库与群运营策略已保存（Demo）');
+      });
+
+      // Raid mode
+      function renderRaid() {
+        const pill = document.getElementById('raid-pill');
+        const txt = document.getElementById('raid-status');
+        if (state.raid.active) {
+          pill.className = 'pill err';
+          pill.textContent = '🚨 防轰炸中';
+          txt.textContent = `当前状态：已开启（${state.raid.reason}，临时限制新人外链与媒体）`;
+        } else {
+          pill.className = 'pill ok';
+          pill.textContent = '未开启';
+          txt.textContent = '当前状态：关闭（60 秒内入群 ≥ 6 人自动触发）';
+        }
+      }
+      document.getElementById('btn-raid-on').addEventListener('click', () => {
+        state.raid = { active: true, reason: '管理员手动开启 30 分钟' };
+        renderRaid();
+        showBanner('🚨 已开启 30 分钟应急防轰炸模式');
+      });
+      document.getElementById('btn-raid-off').addEventListener('click', () => {
+        state.raid = { active: false, reason: '' };
+        renderRaid();
+        showBanner('✅ 已关闭应急防轰炸模式');
+      });
+
+      // Trials
+      function renderTrials() {
+        const list = document.getElementById('trials-list');
+        clear(list);
+        if (!state.trials.length) { list.append(el('div', 'muted', '暂无试运行规则')); return; }
+        for (const t of state.trials) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `[${t.kind === 'keyword' ? '关键词' : '域名'}] ${t.value} — 观察命中 ${t.hits} 次`),
+            el('div', 'muted', `示例：${t.example}`),
+          );
+          const actions = el('div', 'item-actions');
+          const del = el('button', 'btn sm danger', '停止');
+          del.addEventListener('click', () => {
+            state.trials = state.trials.filter((x) => x.id !== t.id);
+            renderTrials();
+            showBanner(`已停止试运行规则「${t.value}」`);
+          });
+          actions.append(del);
+          item.append(body, actions);
+          list.append(item);
+        }
+      }
+      document.getElementById('btn-add-trial').addEventListener('click', () => {
+        const val = document.getElementById('trial-val').value.trim();
+        const kind = document.getElementById('trial-kind').value;
+        if (!val) return;
+        state.trials.unshift({ id: Date.now(), kind, value: val, hits: 0, example: '等待命中消息…' });
+        document.getElementById('trial-val').value = '';
+        renderTrials();
+        showBanner(`已添加试运行规则「${val}」（只观察不处罚）`);
+      });
+
+      // Mod Logs & Failed Job Retry
+      function renderModLogs() {
+        const list = document.getElementById('chat-modlogs');
+        clear(list);
+        for (const l of state.modLogs) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `[${l.action}] 用户 ${l.userId} · ${l.outcome === 'success' ? '✅ 成功' : '❌ 失败'}`),
+            el('div', 'muted', `${l.reason} · ${l.time}`),
+          );
+          item.append(body);
+          if (l.outcome === 'failed') {
+            const retry = el('button', 'btn sm primary', '重试');
+            retry.addEventListener('click', () => {
+              l.outcome = 'success';
+              l.reason = '已手动重试成功（已完成步骤未重复执行）';
+              state.chats[0].failed = 0;
+              renderModLogs();
+              renderOverview();
+              showBanner('✅ 失败任务已重试完成');
+            });
+            item.append(retry);
+          }
+          list.append(item);
+        }
+      }
+
+      // Overview
+      function renderOverview() {
+        document.getElementById('stat-chats').textContent = String(state.chats.length);
+        document.getElementById('stat-samples').textContent = String(state.samples.filter((s) => s.status === 'pending').length);
+        document.getElementById('stat-appeals').textContent = String(state.appeals.filter((a) => a.status === 'pending').length);
+
+        const list = document.getElementById('overview-list');
+        clear(list);
+        for (const ch of state.chats) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `${ch.title} (${ch.id})${ch.fed ? ' · 🌐联防' : ''}`),
+            el('div', 'muted', `队列：待处理 ${ch.pending} / 失败 ${ch.failed}`),
+          );
+          item.append(body, el('span', `pill ${ch.failed ? 'warn' : 'ok'}`, ch.failed ? '有失败任务' : '健康'));
+          list.append(item);
+        }
+      }
+
+      document.getElementById('btn-export-backup').addEventListener('click', () => {
+        showBanner('📦 已生成配置备份 JSON（含群策略、词库、域名、样本与联防名单，不含任何密钥）');
+      });
+
+      // Federation
+      function renderFederation() {
+        const fedIds = state.chats.filter((c) => c.fed).map((c) => `${c.title}(${c.id})`);
+        document.getElementById('fed-groups-label').textContent = `当前联防群：${fedIds.join('、') || '无'}`;
+        const list = document.getElementById('fed-cases-list');
+        clear(list);
+        for (const fc of state.fedCases) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `${fc.reversed ? '[已撤销] ' : ''}用户 ${fc.userId} · 涉及 ${fc.groups.length} 群`),
+            el('div', 'muted', `来源 ${fc.source} · ${fc.reason}`),
+          );
+          item.append(body);
+          if (!fc.reversed) {
+            const btn = el('button', 'btn sm', '↩️ 撤销误封');
+            btn.addEventListener('click', () => {
+              fc.reversed = true;
+              renderFederation();
+              showBanner(`↩️ 已撤销用户 ${fc.userId} 在 ${fc.groups.length} 个联防群的封禁，并加入白名单 & 正常案例库`);
+            });
+            item.append(btn);
+          }
+          list.append(item);
+        }
+      }
+
+      document.getElementById('btn-fed-add').addEventListener('click', () => {
+        const raw = document.getElementById('fed-chat-id').value.trim();
+        if (!/^-\d+$/.test(raw)) { showBanner('请输入有效负数群 ID，如 -100188812345', false); return; }
+        const cid = Number(raw);
+        const existing = state.chats.find((c) => c.id === cid);
+        if (existing) existing.fed = true;
+        else state.chats.push({ id: cid, title: `群 ${cid}`, fed: true, pending: 0, failed: 0 });
+        document.getElementById('fed-chat-id').value = '';
+        renderFederation();
+        renderOverview();
+        showBanner(`✅ 群 ${cid} 已加入跨群联防`);
+      });
+
+      // Samples
+      function renderSamples() {
+        const list = document.getElementById('samples-list');
+        clear(list);
+        for (const s of state.samples) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `#${s.id} [${s.status}] (${s.kind}) ${s.value}`),
+            el('div', 'muted', `案例库预览：正常消息命中 ${s.normalHits} / 广告案例命中 ${s.adHits}`),
+          );
+          const actions = el('div', 'item-actions');
+          if (s.status !== 'active') {
+            const btn = el('button', 'btn sm primary', '预览并启用');
+            btn.addEventListener('click', () => {
+              if (s.normalHits > 0) {
+                showBanner(`⚠️ 预览拦截：样本 #${s.id} 误命中了 ${s.normalHits} 条已确认正常消息，禁止启用！`, false);
+                return;
+              }
+              s.status = 'active';
+              renderSamples();
+              renderOverview();
+              showBanner(`✅ 预览票据校验通过，样本 #${s.id} 已正式启用`);
+            });
+            actions.append(btn);
+          } else {
+            const dis = el('button', 'btn sm', '停用');
+            dis.addEventListener('click', () => {
+              s.status = 'disabled';
+              renderSamples();
+              renderOverview();
+              showBanner(`已停用样本 #${s.id}`);
+            });
+            actions.append(dis);
+          }
+          item.append(body, actions);
+          list.append(item);
+        }
+      }
+      document.getElementById('btn-add-sample').addEventListener('click', () => {
+        const kind = document.getElementById('sample-kind').value;
+        const val = document.getElementById('sample-val').value.trim();
+        if (kind === 'text' && [...val].length < 6) {
+          showBanner('文字样本归一化后至少需要 6 个字或字符', false);
+          return;
+        }
+        state.samples.unshift({ id: Date.now() % 1000, kind, value: val, status: 'pending', normalHits: 0, adHits: 1 });
+        document.getElementById('sample-val').value = '';
+        renderSamples();
+        renderOverview();
+        showBanner('已添加待审核样本（需预览后才可启用）');
+      });
+
+      // Appeals
+      function renderAppeals() {
+        const list = document.getElementById('appeals-list');
+        clear(list);
+        for (const ap of state.appeals) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `[${ap.status}] 用户 ${ap.userId} · 群 ${ap.chatId}`),
+            el('div', 'muted', `原封禁：${ap.action} · 说明：${ap.note}`),
+          );
+          const actions = el('div', 'item-actions');
+          if (ap.status === 'pending') {
+            const ok = el('button', 'btn sm primary', '同意解封');
+            ok.addEventListener('click', () => {
+              ap.status = 'approved';
+              renderAppeals();
+              renderOverview();
+              showBanner(`✅ 已批准用户 ${ap.userId} 申诉，完成解封并加入白名单`);
+            });
+            const no = el('button', 'btn sm danger', '驳回');
+            no.addEventListener('click', () => {
+              ap.status = 'rejected';
+              renderAppeals();
+              renderOverview();
+              showBanner(`已驳回用户 ${ap.userId} 的申诉`);
+            });
+            actions.append(ok, no);
+          }
+          item.append(body, actions);
+          list.append(item);
+        }
+      }
+
+      // IP / ASN rules
+      function renderIpRules() {
+        const list = document.getElementById('rules-list');
+        clear(list);
+        for (const r of state.ipRules) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `#${r.id} ${r.label}${r.note ? ` — ${r.note}` : ''}`),
+            el('div', 'muted', `类型：${r.kind.toUpperCase()} · 网页验证已拦截 ${r.hits} 次`),
+          );
+          const del = el('button', 'btn sm danger', '删除');
+          del.addEventListener('click', () => {
+            state.ipRules = state.ipRules.filter((x) => x.id !== r.id);
+            renderIpRules();
+            showBanner(`已删除规则 #${r.id}`);
+          });
+          item.append(body, del);
+          list.append(item);
+        }
+      }
+
+      document.getElementById('btn-add-rule').addEventListener('click', () => {
+        const raw = document.getElementById('rule-input').value.trim();
+        const note = document.getElementById('rule-note').value.trim();
+        if (!raw) return;
+        const isAsn = /^as\d+$/i.test(raw);
+        if (!isAsn && /\/([0-9]|1[0-5])$/.test(raw)) {
+          showBanner('范围过大：IPv4 前缀不能短于 /16，请改用 ASN 规则', false);
+          return;
+        }
+        const label = isAsn ? raw.toUpperCase() : raw;
+        state.ipRules.unshift({ id: Date.now() % 1000, kind: isAsn ? 'asn' : 'cidr', label, value: raw, note, hits: 0 });
+        document.getElementById('rule-input').value = '';
+        document.getElementById('rule-note').value = '';
+        renderIpRules();
+        showBanner(`✅ 已添加规则 ${label}`);
+      });
+
+      document.getElementById('btn-check-ip').addEventListener('click', () => {
+        const ip = document.getElementById('rule-check-ip').value.trim();
+        const out = document.getElementById('rule-check-result');
+        if (!ip) return;
+        if (ip.startsWith('108.187.4.')) {
+          out.textContent = '🚫 会拦截：命中规则 #4 108.187.4.0/24 · AS138995 (Captcha Farm Net)';
+        } else {
+          out.textContent = `✅ 不拦截 · ${ip} (AS13335 Cloudflare, Inc.)`;
+        }
+      });
+
+      // IP Passed Lookup
+      function renderIpSearch() {
+        const ip = document.getElementById('ip-query').value.trim();
+        const out = document.getElementById('ip-result');
+        clear(out);
+        const groups = state.ipPassed[ip] || [];
+        if (!groups.length) { out.append(el('div', 'muted', '该 IP 暂无通过记录（试试 108.187.4.79）')); return; }
+        for (const g of groups) {
+          const item = el('div', 'item');
+          const body = el('div', 'item-body');
+          body.append(
+            el('div', '', `${g.title} (${g.groupId}) — ${g.users.length} 人`),
+            el('div', 'muted', `用户 ID: ${g.users.join(', ')}`),
+          );
+          const banBtn = el('button', 'btn sm danger', '封禁该群');
+          banBtn.addEventListener('click', () => {
+            showBanner(`🚫 已对群 ${g.title} 中来自 ${ip} 的 ${g.users.length} 名用户执行批量封禁`);
+          });
+          item.append(body, banBtn);
+          out.append(item);
+        }
+      }
+      document.getElementById('btn-search-ip').addEventListener('click', renderIpSearch);
+
+      // Initial render
+      renderLocks();
+      renderRaid();
+      renderTrials();
+      renderModLogs();
+      renderOverview();
+      renderFederation();
+      renderSamples();
+      renderAppeals();
+      renderIpRules();
+      renderIpSearch();
+    })();
+  </script>
+</body>
+</html>

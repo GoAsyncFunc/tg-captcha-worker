@@ -1,11 +1,95 @@
+import { issueWebLoginToken, normalizeAdminPath, revokeWebSessionById } from '../auth/web-session';
 import { Repository } from '../db/repository';
 import { getChatCoordinator } from '../do/chat-coordinator';
 import { escapeHtml, MESSAGES } from '../domain/messages';
-import { isBotAdmin, type Env } from '../env';
+import { isBotAdmin, parseRuntimeConfig, type Env } from '../env';
 import { formatRecaptchaLogLine } from '../services/audit';
 import { fetchMemberRights } from '../services/permissions';
 import type { TelegramClient } from '../telegram/client';
-import type { TgMessage } from '../telegram/types';
+import type { TgCallbackQuery, TgMessage } from '../telegram/types';
+
+export async function handleWebLoginCommand(
+  env: Env,
+  client: TelegramClient,
+  message: TgMessage,
+): Promise<void> {
+  if (!message.from || !isBotAdmin(env, message.from.id)) return;
+  const adminPath = normalizeAdminPath(env.ADMIN_PATH);
+  if (!adminPath) {
+    await client.sendMessage(
+      message.chat.id,
+      'Web 后台未开启。请先配置自定义隐藏路径 Secret：\n`npx wrangler secret put ADMIN_PATH`\n（6–64 位字母/数字/短横线，避免使用 admin/login 等常见词）',
+    );
+    return;
+  }
+
+  const cfg = parseRuntimeConfig(env);
+  const { token, sessionId } = await issueWebLoginToken(env.DB, message.from.id);
+  const loginUrl = `${cfg.publicUrl}${adminPath}/auth?token=${token}`;
+
+  await client.sendMessage(
+    message.chat.id,
+    '🔐 已生成一次性 Web 后台登录链接（5 分钟内有效，打开一次即失效，登录后会话有效期 12 小时）。\n\n使用完毕可随时点击下方「撤销本次登录」立即作废会话：',
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '🌐 打开 Web 管理后台', url: loginUrl }],
+          [{ text: '🗑 撤销本次登录', callback_data: `weblogin:revoke:${sessionId}` }],
+        ],
+      },
+      link_preview_options: { is_disabled: true },
+    },
+  );
+}
+
+export async function handleWebLoginRevokeCallback(
+  env: Env,
+  client: TelegramClient,
+  query: TgCallbackQuery,
+  sessionId: string,
+): Promise<void> {
+  if (!isBotAdmin(env, query.from.id)) {
+    await client.answerCallbackQuery(query.id, '权限不足', true).catch(() => {});
+    return;
+  }
+  await revokeWebSessionById(env.DB, sessionId);
+  if (query.message) {
+    await client
+      .editMessageText(query.message.chat.id, query.message.message_id, '🗑 该 Web 后台登录链接与会话已立即撤销作废。')
+      .catch(() => {});
+  }
+  await client.answerCallbackQuery(query.id, '已撤销').catch(() => {});
+}
+
+export async function handleIdCommand(
+  env: Env,
+  client: TelegramClient,
+  message: TgMessage,
+): Promise<void> {
+  const lines: string[] = [];
+  if (message.from) {
+    const adminTag = isBotAdmin(env, message.from.id) ? '（Bot 管理员）' : '';
+    lines.push(`您的用户 ID: <code>${message.from.id}</code>${adminTag}`);
+  }
+  if (message.chat.type !== 'private') {
+    lines.push(`当前群组 ID: <code>${message.chat.id}</code>`);
+    if (message.reply_to_message?.from) {
+      const target = message.reply_to_message.from;
+      lines.push(`被回复用户 ID: <code>${target.id}</code> (${escapeHtml(target.first_name)})`);
+    }
+  }
+  if (lines.length === 0) return;
+
+  const sent = await client.sendMessage(message.chat.id, lines.join('\n'), {
+    parse_mode: 'HTML',
+    reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true },
+  });
+
+  if (message.chat.type !== 'private') {
+    const coordinator = getChatCoordinator(env, message.chat.id);
+    await coordinator.scheduleDeleteMessage(message.chat.id, sent.message_id, 30, `delete-id-reply:${sent.message_id}`);
+  }
+}
 
 export async function handlePingCommand(
   env: Env,

@@ -10,6 +10,7 @@ export interface Env {
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
   TURNSTILE_SECRET_KEY: string;
+  ADMIN_PATH?: string;
 
   // Public vars
   BOT_USERNAME: string;

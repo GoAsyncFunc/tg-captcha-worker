@@ -9,6 +9,7 @@ import { createMiniappAdminRoutes } from './routes/miniapp-admin';
 import { createMiniappChatRoutes } from './routes/miniapp-chat';
 import { createMiniappPageRoute } from './routes/miniapp-page';
 import { createRecaptchaRoutes } from './routes/recaptcha';
+import { createWebAdminRoutes } from './routes/web-admin';
 import type { TgUpdate } from './telegram/types';
 
 export { ChatCoordinator };
@@ -44,6 +45,7 @@ export function createApp(): Hono<{ Bindings: Env }> {
   app.route('/', createMiniappPageRoute());
   app.route('/', createMiniappChatRoutes());
   app.route('/', createMiniappAdminRoutes());
+  app.route('/', createWebAdminRoutes());
 
   return app;
 }

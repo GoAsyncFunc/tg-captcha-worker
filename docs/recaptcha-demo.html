@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Turnstile 入群验证页交互 Demo — /recaptcha</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --surface: #f8fafc;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #059669;
+      --error: #dc2626;
+      --border: #e2e8f0;
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+
+    body.dark {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --surface: #0f172a;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 16px;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .demo-toolbar {
+      width: 100%;
+      max-width: 480px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12.5px;
+      box-shadow: var(--shadow);
+    }
+
+    .toolbar-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+    }
+
+    .scenario-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .pill-btn {
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .pill-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 30px 26px;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+
+    .logo-circle {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      background: rgba(37, 99, 235, 0.12);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.32rem;
+    }
+
+    .muted {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      line-height: 1.5;
+    }
+
+    .notice {
+      margin: 12px 0 0;
+      font-size: 0.96rem;
+      line-height: 1.6;
+    }
+
+    .error-box {
+      margin: 0 0 16px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(220, 38, 38, 0.12);
+      color: var(--error);
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+    }
+
+    .badge.success { background: rgba(5, 150, 105, 0.14); color: var(--success); }
+    .badge.error { background: rgba(220, 38, 38, 0.14); color: var(--error); }
+    .badge.info { background: rgba(37, 99, 235, 0.14); color: var(--primary); }
+
+    /* Simulated Cloudflare Turnstile Widget */
+    .turnstile-widget {
+      width: 100%;
+      max-width: 300px;
+      height: 66px;
+      margin: 0 auto 18px;
+      padding: 0 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      user-select: none;
+      cursor: pointer;
+    }
+
+    .ts-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-align: left;
+    }
+
+    .ts-check {
+      width: 26px;
+      height: 26px;
+      border-radius: 4px;
+      border: 2px solid #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 700;
+      background: var(--card);
+      transition: all 0.2s;
+    }
+
+    .ts-check.loading {
+      border-color: var(--primary);
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .ts-check.done {
+      background: var(--success);
+      border-color: var(--success);
+      color: #fff;
+    }
+
+    .ts-check.fail {
+      background: var(--error);
+      border-color: var(--error);
+      color: #fff;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .ts-label { font-size: 13.5px; font-weight: 500; }
+
+    .ts-brand {
+      text-align: right;
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.25;
+    }
+
+    .ts-brand strong {
+      display: block;
+      font-size: 11px;
+      color: #f38020;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.98rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+
+    .btn:hover { background: var(--primary-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn.secondary {
+      margin-top: 10px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .meta-footer {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .server-log {
+      width: 100%;
+      max-width: 480px;
+      background: #0b1120;
+      color: #cbd5e1;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      border: 1px solid #1e293b;
+    }
+
+    .server-log .title {
+      color: #38bdf8;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="demo-toolbar">
+    <div class="toolbar-top">
+      <span>🧪 <strong>/recaptcha</strong> 网页验证交互 Demo（切换场景体验）</span>
+      <button type="button" id="btn-theme" class="pill-btn">🌙 暗色</button>
+    </div>
+    <div class="scenario-btns" id="scenarios">
+      <button type="button" class="pill-btn active" data-sc="clean">✅ 正常通过</button>
+      <button type="button" class="pill-btn" data-sc="ts_fail">⚠️ Turnstile 失败</button>
+      <button type="button" class="pill-btn" data-sc="ip_block">🧱 命中 IP/ASN 封锁</button>
+      <button type="button" class="pill-btn" data-sc="expired">⏱ 链接过期 / 404</button>
+      <button type="button" class="pill-btn" data-sc="status">🏠 首页 /</button>
+    </div>
+  </div>
+
+  <!-- View 1: Turnstile Verify Form -->
+  <main id="view-verify" class="card">
+    <div class="logo-circle">🛡</div>
+    <h1>入群人机验证</h1>
+    <p class="muted">请完成下方 Cloudflare Turnstile 验证后点击提交，验证通过后将自动解除群内发言限制。</p>
+
+    <div id="verify-error" class="error-box hidden"></div>
+
+    <div id="ts-widget" class="turnstile-widget" role="button" tabindex="0">
+      <div class="ts-left">
+        <div id="ts-check" class="ts-check"></div>
+        <div id="ts-label" class="ts-label">确认您是真人</div>
+      </div>
+      <div class="ts-brand">
+        <strong>Turnstile</strong>
+        Cloudflare<br>Privacy · Terms
+      </div>
+    </div>
+
+    <button id="btn-submit" type="button" class="btn" disabled>提交验证</button>
+
+    <div class="meta-footer">
+      <span>验证 ID: 8a9f3c…19e4</span>
+      <span id="countdown">剩余 59 秒</span>
+    </div>
+  </main>
+
+  <!-- View 2: Result Page (Success / Error) -->
+  <main id="view-result" class="card hidden">
+    <div id="result-badge" class="badge success">✓ 通过</div>
+    <h1 id="result-title">验证已完成</h1>
+    <p id="result-notice" class="notice"></p>
+    <button id="btn-reset" type="button" class="btn secondary">重新演示</button>
+  </main>
+
+  <!-- View 3: Root Status Page -->
+  <main id="view-status" class="card hidden">
+    <div class="badge info">● 运行中</div>
+    <h1>Telegram CAPTCHA Bot</h1>
+    <p class="muted">入群验证与反广告服务运行正常（Cloudflare Workers + D1 + Durable Objects）。</p>
+  </main>
+
+  <!-- Backend event trace so you can see what Workers + D1 + DO actually do -->
+  <div class="server-log">
+    <div class="title">Worker 后台模拟日志（仅 Demo 可见，真实访客不可见）</div>
+    <div id="log-lines"></div>
+  </div>
+
+  <script>
+    (() => {
+      let scenario = 'clean';
+      let tsState = 'idle'; // idle | loading | done | fail
+      let secondsLeft = 59;
+
+      const viewVerify = document.getElementById('view-verify');
+      const viewResult = document.getElementById('view-result');
+      const viewStatus = document.getElementById('view-status');
+      const verifyError = document.getElementById('verify-error');
+      const tsWidget = document.getElementById('ts-widget');
+      const tsCheck = document.getElementById('ts-check');
+      const tsLabel = document.getElementById('ts-label');
+      const btnSubmit = document.getElementById('btn-submit');
+      const countdownEl = document.getElementById('countdown');
+      const logEl = document.getElementById('log-lines');
+
+      function pushLog(line) {
+        const div = document.createElement('div');
+        div.textContent = `[${new Date().toTimeString().slice(0, 8)}] ${line}`;
+        logEl.prepend(div);
+        while (logEl.children.length > 6) logEl.removeChild(logEl.lastChild);
+      }
+
+      function setTsVisual(next) {
+        tsState = next;
+        tsCheck.className = 'ts-check';
+        tsCheck.textContent = '';
+        if (next === 'idle') {
+          tsLabel.textContent = '确认您是真人';
+          btnSubmit.disabled = true;
+        } else if (next === 'loading') {
+          tsCheck.classList.add('loading');
+          tsLabel.textContent = '正在验证…';
+          btnSubmit.disabled = true;
+        } else if (next === 'done') {
+          tsCheck.classList.add('done');
+          tsCheck.textContent = '✓';
+          tsLabel.textContent = '验证成功';
+          btnSubmit.disabled = false;
+        } else if (next === 'fail') {
+          tsCheck.classList.add('fail');
+          tsCheck.textContent = '✕';
+          tsLabel.textContent = '验证失败，点击重试';
+          btnSubmit.disabled = false;
+        }
+      }
+
+      function showView(name) {
+        viewVerify.classList.toggle('hidden', name !== 'verify');
+        viewResult.classList.toggle('hidden', name !== 'result');
+        viewStatus.classList.toggle('hidden', name !== 'status');
+      }
+
+      function showResult(ok, title, notice) {
+        const badge = document.getElementById('result-badge');
+        badge.className = `badge ${ok ? 'success' : 'error'}`;
+        badge.textContent = ok ? '✓ 通过' : '✕ 提示';
+        document.getElementById('result-title').textContent = title;
+        document.getElementById('result-notice').textContent = notice;
+        showView('result');
+      }
+
+      function loadScenario(sc) {
+        scenario = sc;
+        verifyError.classList.add('hidden');
+        secondsLeft = 59;
+        countdownEl.textContent = `剩余 ${secondsLeft} 秒`;
+
+        for (const b of document.querySelectorAll('#scenarios .pill-btn')) {
+          b.classList.toggle('active', b.dataset.sc === sc);
+        }
+
+        if (sc === 'status') {
+          showView('status');
+          pushLog('GET / -> 200 (Cache-Control: public, max-age=300)');
+          return;
+        }
+
+        if (sc === 'expired') {
+          showResult(false, '无法完成验证', '没有这条验证数据！（可能已超时被踢出，或已在其他页面完成）');
+          pushLog('GET /recaptcha?challenge=expired -> D1 turnstile_index 未命中 -> 404');
+          return;
+        }
+
+        showView('verify');
+        setTsVisual('idle');
+        if (sc === 'ip_block') {
+          pushLog('GET /recaptcha -> 写 PageVisit | CF-Connecting-IP=108.187.4.79 | cf.asn=138995 (命中封锁规则)');
+        } else {
+          pushLog('GET /recaptcha -> 写 PageVisit | CF-Connecting-IP=203.0.113.20 | cf.asn=13335 (JP - Tokyo)');
+        }
+      }
+
+      function triggerTurnstile() {
+        if (tsState === 'loading') return;
+        verifyError.classList.add('hidden');
+        setTsVisual('loading');
+        setTimeout(() => {
+          if (scenario === 'ts_fail') {
+            setTsVisual('fail');
+            pushLog('Turnstile Widget 返回失败 token（模拟异常环境/脚本打码）');
+          } else {
+            setTsVisual('done');
+            pushLog('Turnstile Widget 生成一次性 cf-turnstile-response token');
+          }
+        }, 650);
+      }
+
+      tsWidget.addEventListener('click', triggerTurnstile);
+      tsWidget.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); triggerTurnstile(); }
+      });
+
+      btnSubmit.addEventListener('click', () => {
+        if (scenario === 'ts_fail') {
+          verifyError.textContent = '验证状态异常，请再试一次！';
+          verifyError.classList.remove('hidden');
+          setTsVisual('idle');
+          pushLog('POST /recaptcha -> siteverify=false -> 写 Failed 日志，返回通用错误');
+          return;
+        }
+
+        if (scenario === 'ip_block') {
+          // Oracle protection: identical error text to Turnstile failure!
+          verifyError.textContent = '验证状态异常，请再试一次！';
+          verifyError.classList.remove('hidden');
+          setTsVisual('idle');
+          pushLog('POST /recaptcha -> siteverify=true，但命中 CIDR/ASN 规则 #4 (108.187.4.0/24)');
+          pushLog('→ 写 Blocked 日志 + 推送审计频道 + 保留 DO 会话等待超时踢出（页面防探测返回通用错误）');
+          return;
+        }
+
+        pushLog('POST /recaptcha -> siteverify=true -> IP/ASN 放行 -> DO 原子 claimChallengeByTurnstileId() 成功');
+        pushLog('→ 调用 restrictChatMember 解禁 + 写 Passed 日志 + 删除原验证消息 + 发送合并欢迎语');
+        showResult(
+          true,
+          '验证已完成',
+          '您已通过验证，欢迎加入本群！如果仍然无法发言，请重启 Telegram 客户端。',
+        );
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => loadScenario('clean'));
+      document.getElementById('scenarios').addEventListener('click', (e) => {
+        const btn = e.target.closest('.pill-btn');
+        if (btn?.dataset.sc) loadScenario(btn.dataset.sc);
+      });
+      document.getElementById('btn-theme').addEventListener('click', (e) => {
+        const dark = document.body.classList.toggle('dark');
+        e.target.textContent = dark ? '☀️ 亮色' : '🌙 暗色';
+      });
+
+      setInterval(() => {
+        if (!viewVerify.classList.contains('hidden') && secondsLeft > 0) {
+          secondsLeft--;
+          countdownEl.textContent = `剩余 ${secondsLeft} 秒`;
+        }
+      }, 1000);
+
+      loadScenario('clean');
+    })();
+  </script>
+</body>
+</html>

@@ -34,6 +34,8 @@ export async function clearDb(): Promise<void> {
     env.DB.prepare('DELETE FROM admin_audit'),
     env.DB.prepare('DELETE FROM preview_tickets'),
     env.DB.prepare('DELETE FROM backup_snapshots'),
+    env.DB.prepare('DELETE FROM web_login_tokens'),
+    env.DB.prepare('DELETE FROM web_sessions'),
   ]);
 }
 

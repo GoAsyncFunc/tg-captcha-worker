@@ -1,3 +1,5 @@
 BOT_TOKEN="123456:replace-with-your-bot-token"
 WEBHOOK_SECRET="replace-with-random-secret"
 TURNSTILE_SECRET_KEY="replace-with-turnstile-secret-key"
+# Optional custom hidden Web Admin path (6-64 chars, e.g. ops-7f3k9m2x; leave unset to disable Web Admin)
+ADMIN_PATH="ops-replace-me-9x7k"

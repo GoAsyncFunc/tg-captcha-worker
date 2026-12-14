@@ -15,7 +15,10 @@ import {
   handleCallAdminCommand,
   handleForwardedUserLookup,
   handleHelpCommand,
+  handleIdCommand,
   handlePingCommand,
+  handleWebLoginCommand,
+  handleWebLoginRevokeCallback,
 } from './commands';
 import {
   handleAdminPanelCommand,
@@ -73,6 +76,10 @@ async function dispatchCallback(
   query: TgCallbackQuery,
 ): Promise<void> {
   const data = query.data ?? '';
+  if (data.startsWith('weblogin:revoke:')) {
+    await handleWebLoginRevokeCallback(env, client, query, data.slice('weblogin:revoke:'.length));
+    return;
+  }
   if (data.startsWith('undo:')) {
     await handleUndoFederationCallback(env, client, repo, query, data.slice('undo:'.length));
     return;
@@ -136,6 +143,10 @@ async function dispatchMessage(
           await handleHelpCommand(env, client, message);
           return;
         }
+        if (cmd.command === 'id') {
+          await handleIdCommand(env, client, message);
+          return;
+        }
         if (await handleGuardGroupCommand(env, client, repo, message, cmd.command, cmd.arg)) {
           return;
         }
@@ -166,8 +177,12 @@ async function dispatchMessage(
       await handlePrivateConfigCommand(client, message);
     } else if (cmd.command === 'admin') {
       await handleAdminPanelCommand(env, client, message);
+    } else if (cmd.command === 'weblogin') {
+      await handleWebLoginCommand(env, client, message);
     } else if (cmd.command === 'ping') {
       await handlePingCommand(env, client, message);
+    } else if (cmd.command === 'id') {
+      await handleIdCommand(env, client, message);
     } else if (cmd.command === 'help') {
       await handleHelpCommand(env, client, message);
     }

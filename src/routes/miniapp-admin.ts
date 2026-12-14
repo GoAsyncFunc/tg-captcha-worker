@@ -5,6 +5,7 @@ import {
   validateInitData,
   type WebAppUser,
 } from '../auth/miniapp';
+import { verifyWebAdminCookie } from '../auth/web-session';
 import { Repository } from '../db/repository';
 import { getChatCoordinator } from '../do/chat-coordinator';
 import { matchGlobalSamples, validateSampleInput } from '../domain/filters';
@@ -39,7 +40,16 @@ class AdminAuthError extends Error {
   }
 }
 
-async function requireBotAdmin(env: Env, authHeader: string | undefined): Promise<WebAppUser> {
+async function requireBotAdmin(
+  env: Env,
+  authHeader: string | undefined,
+  cookieHeader?: string | undefined,
+): Promise<WebAppUser> {
+  if (!authHeader && cookieHeader) {
+    const cookieUser = await verifyWebAdminCookie(env, cookieHeader);
+    if (cookieUser) return cookieUser;
+  }
+
   let user: WebAppUser;
   try {
     const raw = extractTmaInitData(authHeader);
@@ -94,7 +104,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/me', async (c) => {
     try {
-      const user = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      const user = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
       return c.json({ ok: true, user });
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
@@ -104,7 +114,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/overview', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -144,7 +154,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/logs', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -170,7 +180,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/ip/:ip', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -210,7 +220,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/ip/:ip/ban', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -274,7 +284,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/ipblock', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -304,7 +314,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/ipblock', async (c) => {
     let adminUser: WebAppUser;
     try {
-      adminUser = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      adminUser = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -346,7 +356,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.delete('/miniapp/api/admin/ipblock/:ruleId', async (c) => {
     let adminUser: WebAppUser;
     try {
-      adminUser = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      adminUser = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -367,7 +377,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/ipblock/check/:ip', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -394,7 +404,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/samples', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -407,7 +417,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/samples', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -432,7 +442,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.post('/miniapp/api/admin/samples/:id/preview', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -469,7 +479,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.put('/miniapp/api/admin/samples/:id/status', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -512,7 +522,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.delete('/miniapp/api/admin/samples/:id', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -528,7 +538,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/cases', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -540,7 +550,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/cases', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -570,7 +580,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.delete('/miniapp/api/admin/cases/:id', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -585,7 +595,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/federation', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -598,7 +608,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.put('/miniapp/api/admin/federation', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -624,7 +634,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/federation/cases/:caseId/undo', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -647,7 +657,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/appeals', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -659,7 +669,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/appeals/:id/resolve', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -697,7 +707,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/audit', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -710,7 +720,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/backup/export', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -749,7 +759,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.post('/miniapp/api/admin/backup/preview', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -777,7 +787,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/backup/restore', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -847,7 +857,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.post('/miniapp/api/admin/leave', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -878,7 +888,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
 
   app.get('/miniapp/api/admin/defaults', async (c) => {
     try {
-      await requireBotAdmin(c.env, c.req.header('Authorization'));
+      await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);
@@ -891,7 +901,7 @@ export function createMiniappAdminRoutes(): Hono<{ Bindings: Env }> {
   app.put('/miniapp/api/admin/defaults', async (c) => {
     let admin: WebAppUser;
     try {
-      admin = await requireBotAdmin(c.env, c.req.header('Authorization'));
+      admin = await requireBotAdmin(c.env, c.req.header('Authorization'), c.req.header('Cookie'));
     } catch (err) {
       if (err instanceof AdminAuthError) return c.json({ error: err.message }, err.status);
       return c.json({ error: '认证失败' }, 401);

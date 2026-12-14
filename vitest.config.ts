@@ -18,6 +18,7 @@ export default defineWorkersConfig(async () => {
               BOT_TOKEN: '123456:test-bot-token',
               WEBHOOK_SECRET: 'test-webhook-secret',
               TURNSTILE_SECRET_KEY: 'test-turnstile-secret',
+              ADMIN_PATH: 'ops-secret-9x7k2m',
               BOT_USERNAME: 'test_captcha_bot',
               ADMIN_IDS: '999001',
               LOG_CHANNEL_ID: '-100999888777',

@@ -5,6 +5,7 @@ import {
   validateInitData,
   type WebAppUser,
 } from '../auth/miniapp';
+import { verifyWebAdminCookie } from '../auth/web-session';
 import { Repository } from '../db/repository';
 import { getChatCoordinator } from '../do/chat-coordinator';
 import { GuardPolicyError, validateGuardPolicyPatch } from '../domain/guard-policy';
@@ -27,6 +28,7 @@ class ForbiddenChatError extends Error {
 async function authenticateAndAuthorizeChat(
   env: Env,
   authHeader: string | undefined,
+  cookieHeader: string | undefined,
   rawChatId: string,
 ): Promise<{ user: WebAppUser; chatId: number; title: string } | { error: string; status: 400 | 401 | 403 | 404 | 502 }> {
   if (!/^-\d+$/.test(rawChatId)) {
@@ -34,21 +36,40 @@ async function authenticateAndAuthorizeChat(
   }
   const chatId = Number(rawChatId);
 
-  let user: WebAppUser;
-  try {
-    const rawInitData = extractTmaInitData(authHeader);
-    const cfg = parseRuntimeConfig(env);
-    const validated = await validateInitData(rawInitData, env.BOT_TOKEN, {
-      maxAgeSeconds: cfg.miniappInitDataTtl,
-    });
-    user = validated.user;
-  } catch (err) {
-    return { error: err instanceof InitDataError ? err.message : '认证失败', status: 401 };
+  let user: WebAppUser | null = null;
+  let viaOwnerCookie = false;
+  if (!authHeader && cookieHeader) {
+    user = await verifyWebAdminCookie(env, cookieHeader);
+    viaOwnerCookie = user !== null;
+  }
+
+  if (!user) {
+    try {
+      const rawInitData = extractTmaInitData(authHeader);
+      const cfg = parseRuntimeConfig(env);
+      const validated = await validateInitData(rawInitData, env.BOT_TOKEN, {
+        maxAgeSeconds: cfg.miniappInitDataTtl,
+      });
+      user = validated.user;
+    } catch (err) {
+      return { error: err instanceof InitDataError ? err.message : '认证失败', status: 401 };
+    }
+  }
+
+  const cfg = parseRuntimeConfig(env);
+  const client = new TelegramClient(env.BOT_TOKEN, cfg.telegramApiBase);
+  if (viaOwnerCookie) {
+    let title = String(chatId);
+    try {
+      const chat = await client.getChat(chatId);
+      if (chat.title) title = chat.title;
+    } catch {
+      // keep fallback
+    }
+    return { user, chatId, title };
   }
 
   try {
-    const cfg = parseRuntimeConfig(env);
-    const client = new TelegramClient(env.BOT_TOKEN, cfg.telegramApiBase);
     const rights = await fetchMemberRights(client, chatId, user.id);
     if (!rights.canConfigure) {
       throw new ForbiddenChatError('需要该群的管理员权限（删除消息 + 封禁/限制用户）');
@@ -76,7 +97,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
 
   app.get('/miniapp/api/chats/:chatId', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     const repo = new Repository(c.env.DB);
@@ -89,7 +110,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.put('/miniapp/api/chats/:chatId', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     let body: unknown;
@@ -119,7 +140,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   // ---- Extended Ad-Guard Policy, Keywords, Domains, Raid, Trials, Logs, Jobs ----
 
   app.get('/miniapp/api/chats/:chatId/guard', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     const coordinator = getChatCoordinator(c.env, auth.chatId);
@@ -144,7 +165,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.put('/miniapp/api/chats/:chatId/guard', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     let body: {
@@ -201,7 +222,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.get('/miniapp/api/chats/:chatId/logs', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     const before = Number(c.req.query('before') ?? '0');
@@ -215,7 +236,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.post('/miniapp/api/chats/:chatId/jobs/:jobId/retry', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
     const coordinator = getChatCoordinator(c.env, auth.chatId);
     const ok = await coordinator.retryJob(c.req.param('jobId'));
@@ -223,7 +244,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.post('/miniapp/api/chats/:chatId/jobs/:jobId/ignore', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
     const coordinator = getChatCoordinator(c.env, auth.chatId);
     const ok = await coordinator.ignoreJob(c.req.param('jobId'));
@@ -231,7 +252,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.post('/miniapp/api/chats/:chatId/raid', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     let body: { active?: unknown; duration_minutes?: unknown };
@@ -248,14 +269,14 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.get('/miniapp/api/chats/:chatId/trials', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
     const coordinator = getChatCoordinator(c.env, auth.chatId);
     return c.json({ trials: await coordinator.listRuleTrials() });
   });
 
   app.post('/miniapp/api/chats/:chatId/trials', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
 
     let body: { kind?: unknown; value?: unknown };
@@ -278,7 +299,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.delete('/miniapp/api/chats/:chatId/trials/:trialId', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
     const id = Number(c.req.param('trialId'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: '无效 ID' }, 400);
@@ -288,7 +309,7 @@ export function createMiniappChatRoutes(): Hono<{ Bindings: Env }> {
   });
 
   app.get('/miniapp/api/chats/:chatId/invites', async (c) => {
-    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.param('chatId'));
+    const auth = await authenticateAndAuthorizeChat(c.env, c.req.header('Authorization'), c.req.header('Cookie'), c.req.param('chatId'));
     if ('error' in auth) return c.json({ error: auth.error }, auth.status);
     const coordinator = getChatCoordinator(c.env, auth.chatId);
     return c.json({ invites: await coordinator.listInviteStats() });

@@ -55,6 +55,7 @@ async function main(): Promise<void> {
   await tg('setMyCommands', {
     commands: [
       { command: 'config', description: '选择要配置的群组' },
+      { command: 'id', description: '查看我的 Telegram 用户 ID' },
       { command: 'help', description: '机器人介绍' },
     ],
     scope: { type: 'all_private_chats' },
@@ -65,7 +66,9 @@ async function main(): Promise<void> {
       await tg('setMyCommands', {
         commands: [
           { command: 'config', description: '选择要配置的群组' },
-          { command: 'admin', description: '打开 Bot 管理面板' },
+          { command: 'admin', description: '打开 Bot 管理面板 (Mini App)' },
+          { command: 'weblogin', description: '生成一次性桌面 Web 后台登录链接' },
+          { command: 'id', description: '查看我的 Telegram 用户 ID' },
           { command: 'ping', description: '检查 Bot 是否在线' },
         ],
         scope: { type: 'chat', chat_id: adminId },

@@ -146,5 +146,45 @@ describe('commands & config entrypoints integration', () => {
     const fwdReply = mocks.calls.find((c) => c.method === 'sendMessage' && c.params.chat_id === 999001);
     expect(String(fwdReply?.params.text)).toContain('203.0.113.77');
     expect(String(fwdReply?.params.text)).toContain('AS13335');
+
+    // /id in private chat
+    mocks.calls.length = 0;
+    await postWebhook({
+      update_id: ++updateSeq,
+      message: {
+        message_id: 23,
+        date: 1750000003,
+        chat: { id: 999001, type: 'private' },
+        from: { id: 999001, is_bot: false, first_name: 'BotAdmin' },
+        text: '/id',
+      },
+    });
+    const idPrivate = mocks.calls.find((c) => c.method === 'sendMessage' && c.params.chat_id === 999001);
+    expect(String(idPrivate?.params.text)).toContain('<code>999001</code>');
+    expect(String(idPrivate?.params.text)).toContain('Bot 管理员');
+
+    // /id in group chat replying to another user
+    mocks.calls.length = 0;
+    await postWebhook({
+      update_id: ++updateSeq,
+      message: {
+        message_id: 24,
+        date: 1750000004,
+        chat: { id: chatId, type: 'supergroup', title: 'Help Group' },
+        from: { id: 81999, is_bot: false, first_name: 'User' },
+        text: '/id',
+        reply_to_message: {
+          message_id: 19,
+          date: 1750000000,
+          chat: { id: chatId, type: 'supergroup' },
+          from: { id: 77777, is_bot: false, first_name: 'TargetUser' },
+          text: 'hi',
+        },
+      },
+    });
+    const idGroup = mocks.calls.find((c) => c.method === 'sendMessage' && c.params.chat_id === chatId);
+    expect(String(idGroup?.params.text)).toContain(`<code>${chatId}</code>`);
+    expect(String(idGroup?.params.text)).toContain('<code>81999</code>');
+    expect(String(idGroup?.params.text)).toContain('<code>77777</code>');
   });
 });
