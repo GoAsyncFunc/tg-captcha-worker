@@ -1,14 +1,24 @@
 import { DEFAULT_POLICY, mergePolicy } from '../domain/policy';
 import type {
+  AdminAuditRecord,
+  AdSampleRecord,
+  AppealRecord,
+  AppealStatus,
   BlacklistRecord,
+  CaseVerdict,
   ChallengeType,
   FailedAction,
+  FederationCaseRecord,
+  FederationGroupState,
   GroupOverrides,
   GroupPolicy,
   IpBlockRecord,
   IpRuleKind,
   RecaptchaLogAction,
   RecaptchaLogRecord,
+  ReviewCaseRecord,
+  SampleKind,
+  SampleStatus,
 } from '../types';
 
 export interface PassedIpGroupRow {
@@ -535,5 +545,602 @@ export class Repository {
       .prepare('UPDATE ip_block_rule SET hits = hits + 1, last_hit_at = ? WHERE id = ?')
       .bind(now, ruleId)
       .run();
+  }
+
+  // ---- Group Registry ----
+
+  async registerGroup(chatId: number, title: string, now = Date.now()): Promise<void> {
+    if (chatId >= 0) return;
+    await this.db
+      .prepare(
+        `INSERT INTO group_registry (chat_id, title, last_seen)
+         VALUES (?, ?, ?)
+         ON CONFLICT(chat_id) DO UPDATE SET
+           title = CASE WHEN excluded.title != '' THEN excluded.title ELSE group_registry.title END,
+           last_seen = excluded.last_seen`,
+      )
+      .bind(chatId, title, now)
+      .run();
+  }
+
+  async listRegisteredGroups(): Promise<Array<{ chatId: number; title: string; lastSeen: number }>> {
+    const { results } = await this.db
+      .prepare('SELECT chat_id, title, last_seen FROM group_registry ORDER BY last_seen DESC LIMIT 200')
+      .all<{ chat_id: number; title: string; last_seen: number }>();
+    return results.map((r) => ({ chatId: r.chat_id, title: r.title, lastSeen: r.last_seen }));
+  }
+
+  // ---- Global Ad Samples ----
+
+  private mapSampleRow(row: {
+    id: number;
+    kind: SampleKind;
+    value: string;
+    label: string;
+    status: SampleStatus;
+    created_by: number | null;
+    created_at: number;
+    reviewed_at: number | null;
+    hits: number;
+  }): AdSampleRecord {
+    return {
+      id: row.id,
+      kind: row.kind,
+      value: row.value,
+      label: row.label,
+      status: row.status,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      reviewedAt: row.reviewed_at,
+      hits: row.hits,
+    };
+  }
+
+  async listAdSamples(status?: SampleStatus): Promise<AdSampleRecord[]> {
+    const stmt = status
+      ? this.db
+          .prepare(
+            `SELECT id, kind, value, label, status, created_by, created_at, reviewed_at, hits
+             FROM ad_samples WHERE status = ? ORDER BY id DESC LIMIT 1000`,
+          )
+          .bind(status)
+      : this.db.prepare(
+          `SELECT id, kind, value, label, status, created_by, created_at, reviewed_at, hits
+           FROM ad_samples ORDER BY id DESC LIMIT 1000`,
+        );
+    const { results } = await stmt.all<{
+      id: number;
+      kind: SampleKind;
+      value: string;
+      label: string;
+      status: SampleStatus;
+      created_by: number | null;
+      created_at: number;
+      reviewed_at: number | null;
+      hits: number;
+    }>();
+    return results.map((r) => this.mapSampleRow(r));
+  }
+
+  async getAdSample(id: number): Promise<AdSampleRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT id, kind, value, label, status, created_by, created_at, reviewed_at, hits
+         FROM ad_samples WHERE id = ?`,
+      )
+      .bind(id)
+      .first<{
+        id: number;
+        kind: SampleKind;
+        value: string;
+        label: string;
+        status: SampleStatus;
+        created_by: number | null;
+        created_at: number;
+        reviewed_at: number | null;
+        hits: number;
+      }>();
+    return row ? this.mapSampleRow(row) : null;
+  }
+
+  async addAdSample(
+    kind: SampleKind,
+    value: string,
+    label: string,
+    createdBy: number | null,
+    status: SampleStatus = 'pending',
+    now = Date.now(),
+  ): Promise<AdSampleRecord | null> {
+    const row = await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO ad_samples (kind, value, label, status, created_by, created_at, reviewed_at, hits)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+         RETURNING id, kind, value, label, status, created_by, created_at, reviewed_at, hits`,
+      )
+      .bind(kind, value, label, status, createdBy, now, status === 'active' ? now : null)
+      .first<{
+        id: number;
+        kind: SampleKind;
+        value: string;
+        label: string;
+        status: SampleStatus;
+        created_by: number | null;
+        created_at: number;
+        reviewed_at: number | null;
+        hits: number;
+      }>();
+    return row ? this.mapSampleRow(row) : null;
+  }
+
+  async updateAdSampleStatus(id: number, status: SampleStatus, now = Date.now()): Promise<AdSampleRecord | null> {
+    const row = await this.db
+      .prepare(
+        `UPDATE ad_samples SET status = ?, reviewed_at = ?
+         WHERE id = ?
+         RETURNING id, kind, value, label, status, created_by, created_at, reviewed_at, hits`,
+      )
+      .bind(status, now, id)
+      .first<{
+        id: number;
+        kind: SampleKind;
+        value: string;
+        label: string;
+        status: SampleStatus;
+        created_by: number | null;
+        created_at: number;
+        reviewed_at: number | null;
+        hits: number;
+      }>();
+    return row ? this.mapSampleRow(row) : null;
+  }
+
+  async deleteAdSample(id: number): Promise<boolean> {
+    const res = await this.db.prepare('DELETE FROM ad_samples WHERE id = ?').bind(id).run();
+    return (res.meta.changes ?? 0) > 0;
+  }
+
+  async recordAdSampleHits(ids: number[]): Promise<void> {
+    for (const id of ids) {
+      await this.db.prepare('UPDATE ad_samples SET hits = hits + 1 WHERE id = ?').bind(id).run();
+    }
+  }
+
+  // ---- Confirmed Review Cases ----
+
+  async listReviewCases(limit = 500): Promise<ReviewCaseRecord[]> {
+    const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, verdict, text_redacted, compact, source_chat_id, created_by, created_at
+         FROM review_cases WHERE created_at >= ? ORDER BY id DESC LIMIT ?`,
+      )
+      .bind(cutoff, limit)
+      .all<{
+        id: number;
+        verdict: CaseVerdict;
+        text_redacted: string;
+        compact: string;
+        source_chat_id: number | null;
+        created_by: number | null;
+        created_at: number;
+      }>();
+    return results.map((r) => ({
+      id: r.id,
+      verdict: r.verdict,
+      textRedacted: r.text_redacted,
+      compact: r.compact,
+      sourceChatId: r.source_chat_id,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async addReviewCase(params: {
+    verdict: CaseVerdict;
+    textRedacted: string;
+    compact: string;
+    sourceChatId: number | null;
+    createdBy: number | null;
+    now?: number;
+  }): Promise<ReviewCaseRecord> {
+    const now = params.now ?? Date.now();
+    // Keep within 500-item / 90-day retention budget
+    await this.db
+      .prepare('DELETE FROM review_cases WHERE created_at < ?')
+      .bind(now - 90 * 24 * 60 * 60 * 1000)
+      .run();
+    const row = await this.db
+      .prepare(
+        `INSERT INTO review_cases (verdict, text_redacted, compact, source_chat_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         RETURNING id, verdict, text_redacted, compact, source_chat_id, created_by, created_at`,
+      )
+      .bind(params.verdict, params.textRedacted, params.compact, params.sourceChatId, params.createdBy, now)
+      .first<{
+        id: number;
+        verdict: CaseVerdict;
+        text_redacted: string;
+        compact: string;
+        source_chat_id: number | null;
+        created_by: number | null;
+        created_at: number;
+      }>();
+    // Trim excess beyond 500
+    await this.db
+      .prepare('DELETE FROM review_cases WHERE id NOT IN (SELECT id FROM review_cases ORDER BY id DESC LIMIT 500)')
+      .run();
+    return {
+      id: row!.id,
+      verdict: row!.verdict,
+      textRedacted: row!.text_redacted,
+      compact: row!.compact,
+      sourceChatId: row!.source_chat_id,
+      createdBy: row!.created_by,
+      createdAt: row!.created_at,
+    };
+  }
+
+  async deleteReviewCase(id: number): Promise<boolean> {
+    const res = await this.db.prepare('DELETE FROM review_cases WHERE id = ?').bind(id).run();
+    return (res.meta.changes ?? 0) > 0;
+  }
+
+  // ---- Cross-Group Federation ----
+
+  async listFederationGroups(): Promise<number[]> {
+    const { results } = await this.db
+      .prepare('SELECT chat_id FROM federation_groups WHERE enabled = 1 ORDER BY chat_id ASC')
+      .all<{ chat_id: number }>();
+    return results.map((r) => r.chat_id);
+  }
+
+  async setFederationGroup(chatId: number, enabled: boolean, now = Date.now()): Promise<number[]> {
+    if (enabled) {
+      await this.db
+        .prepare(
+          `INSERT INTO federation_groups (chat_id, enabled, updated_at) VALUES (?, 1, ?)
+           ON CONFLICT(chat_id) DO UPDATE SET enabled = 1, updated_at = excluded.updated_at`,
+        )
+        .bind(chatId, now)
+        .run();
+    } else {
+      await this.db.prepare('DELETE FROM federation_groups WHERE chat_id = ?').bind(chatId).run();
+    }
+    return this.listFederationGroups();
+  }
+
+  private mapFedCase(row: {
+    id: string;
+    user_id: number;
+    source_chat_id: number;
+    sample_ids_json: string;
+    reason: string;
+    message_excerpt: string;
+    reversed: number;
+    groups_json: string;
+    created_at: number;
+    updated_at: number;
+  }): FederationCaseRecord {
+    return {
+      id: row.id,
+      userId: row.user_id,
+      sourceChatId: row.source_chat_id,
+      sampleIds: JSON.parse(row.sample_ids_json) as number[],
+      reason: row.reason,
+      messageExcerpt: row.message_excerpt,
+      reversed: row.reversed === 1,
+      groups: JSON.parse(row.groups_json) as FederationGroupState[],
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  async createFederationCase(params: {
+    id: string;
+    userId: number;
+    sourceChatId: number;
+    targetChatIds: number[];
+    sampleIds: number[];
+    reason: string;
+    messageExcerpt: string;
+    now?: number;
+  }): Promise<FederationCaseRecord> {
+    const now = params.now ?? Date.now();
+    const allChatIds = [...new Set([params.sourceChatId, ...params.targetChatIds])];
+    const groups: FederationGroupState[] = allChatIds.map((chatId) => ({
+      chatId,
+      status: 'pending',
+      owned: false,
+    }));
+    await this.db
+      .prepare(
+        `INSERT OR REPLACE INTO federation_cases (
+           id, user_id, source_chat_id, sample_ids_json, reason, message_excerpt,
+           reversed, groups_json, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+      )
+      .bind(
+        params.id,
+        params.userId,
+        params.sourceChatId,
+        JSON.stringify(params.sampleIds),
+        params.reason.slice(0, 300),
+        params.messageExcerpt.slice(0, 400),
+        JSON.stringify(groups),
+        now,
+        now,
+      )
+      .run();
+    return {
+      id: params.id,
+      userId: params.userId,
+      sourceChatId: params.sourceChatId,
+      sampleIds: params.sampleIds,
+      reason: params.reason,
+      messageExcerpt: params.messageExcerpt,
+      reversed: false,
+      groups,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  async getFederationCase(id: string): Promise<FederationCaseRecord | null> {
+    const row = await this.db
+      .prepare('SELECT * FROM federation_cases WHERE id = ?')
+      .bind(id)
+      .first<{
+        id: string;
+        user_id: number;
+        source_chat_id: number;
+        sample_ids_json: string;
+        reason: string;
+        message_excerpt: string;
+        reversed: number;
+        groups_json: string;
+        created_at: number;
+        updated_at: number;
+      }>();
+    return row ? this.mapFedCase(row) : null;
+  }
+
+  async listFederationCases(filters: { userId?: number; limit?: number } = {}): Promise<FederationCaseRecord[]> {
+    const limit = filters.limit ?? 50;
+    const stmt =
+      filters.userId !== undefined
+        ? this.db
+            .prepare('SELECT * FROM federation_cases WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
+            .bind(filters.userId, limit)
+        : this.db.prepare('SELECT * FROM federation_cases ORDER BY created_at DESC LIMIT ?').bind(limit);
+    const { results } = await stmt.all<{
+      id: string;
+      user_id: number;
+      source_chat_id: number;
+      sample_ids_json: string;
+      reason: string;
+      message_excerpt: string;
+      reversed: number;
+      groups_json: string;
+      created_at: number;
+      updated_at: number;
+    }>();
+    return results.map((r) => this.mapFedCase(r));
+  }
+
+  async updateFederationCaseGroup(
+    caseId: string,
+    chatId: number,
+    patch: Partial<FederationGroupState>,
+    markReversed?: boolean,
+  ): Promise<FederationCaseRecord | null> {
+    const existing = await this.getFederationCase(caseId);
+    if (!existing) return null;
+    const now = Date.now();
+    const groups = existing.groups.map((g) => (g.chatId === chatId ? { ...g, ...patch } : g));
+    const reversed = markReversed !== undefined ? markReversed : existing.reversed;
+    await this.db
+      .prepare('UPDATE federation_cases SET groups_json = ?, reversed = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify(groups), reversed ? 1 : 0, now, caseId)
+      .run();
+    return { ...existing, groups, reversed, updatedAt: now };
+  }
+
+  async markFederationCaseReversed(caseId: string): Promise<FederationCaseRecord | null> {
+    const existing = await this.getFederationCase(caseId);
+    if (!existing) return null;
+    const now = Date.now();
+    await this.db
+      .prepare('UPDATE federation_cases SET reversed = 1, updated_at = ? WHERE id = ?')
+      .bind(now, caseId)
+      .run();
+    return { ...existing, reversed: true, updatedAt: now };
+  }
+
+  // ---- Ban Appeals ----
+
+  async createAppeal(params: {
+    id: string;
+    userId: number;
+    chatId: number;
+    banAction: string;
+    reasonText: string;
+    now?: number;
+  }): Promise<AppealRecord> {
+    const now = params.now ?? Date.now();
+    await this.db
+      .prepare(
+        `INSERT INTO appeals (id, user_id, chat_id, ban_action, reason_text, status, handled_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', NULL, ?, ?)`,
+      )
+      .bind(params.id, params.userId, params.chatId, params.banAction, params.reasonText.slice(0, 500), now, now)
+      .run();
+    return {
+      id: params.id,
+      userId: params.userId,
+      chatId: params.chatId,
+      banAction: params.banAction,
+      reasonText: params.reasonText,
+      status: 'pending',
+      handledBy: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  async countRecentAppeals(sinceMs: number): Promise<number> {
+    const row = await this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM appeals WHERE created_at >= ?')
+      .bind(sinceMs)
+      .first<{ cnt: number }>();
+    return row?.cnt ?? 0;
+  }
+
+  async getAppeal(id: string): Promise<AppealRecord | null> {
+    const row = await this.db.prepare('SELECT * FROM appeals WHERE id = ?').bind(id).first<{
+      id: string;
+      user_id: number;
+      chat_id: number;
+      ban_action: string;
+      reason_text: string;
+      status: AppealStatus;
+      handled_by: number | null;
+      created_at: number;
+      updated_at: number;
+    }>();
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      chatId: row.chat_id,
+      banAction: row.ban_action,
+      reasonText: row.reason_text,
+      status: row.status,
+      handledBy: row.handled_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  async listAppeals(status?: AppealStatus, limit = 50): Promise<AppealRecord[]> {
+    const stmt = status
+      ? this.db
+          .prepare('SELECT * FROM appeals WHERE status = ? ORDER BY created_at DESC LIMIT ?')
+          .bind(status, limit)
+      : this.db.prepare('SELECT * FROM appeals ORDER BY created_at DESC LIMIT ?').bind(limit);
+    const { results } = await stmt.all<{
+      id: string;
+      user_id: number;
+      chat_id: number;
+      ban_action: string;
+      reason_text: string;
+      status: AppealStatus;
+      handled_by: number | null;
+      created_at: number;
+      updated_at: number;
+    }>();
+    return results.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      chatId: row.chat_id,
+      banAction: row.ban_action,
+      reasonText: row.reason_text,
+      status: row.status,
+      handledBy: row.handled_by,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  async resolveAppeal(id: string, status: 'approved' | 'rejected', handledBy: number, now = Date.now()): Promise<AppealRecord | null> {
+    await this.db
+      .prepare('UPDATE appeals SET status = ?, handled_by = ?, updated_at = ? WHERE id = ?')
+      .bind(status, handledBy, now, id)
+      .run();
+    return this.getAppeal(id);
+  }
+
+  // ---- Admin Audit Log & Preview Tickets & Backups ----
+
+  async recordAdminAudit(params: {
+    actorId: number;
+    operation: string;
+    target: string;
+    diff?: Record<string, unknown>;
+    status?: string;
+    now?: number;
+  }): Promise<void> {
+    const now = params.now ?? Date.now();
+    await this.db
+      .prepare('DELETE FROM admin_audit WHERE created_at < ?')
+      .bind(now - 90 * 24 * 60 * 60 * 1000)
+      .run();
+    await this.db
+      .prepare(
+        `INSERT INTO admin_audit (actor_id, operation, target, diff_json, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(params.actorId, params.operation, params.target, JSON.stringify(params.diff ?? {}), params.status ?? 'success', now)
+      .run();
+  }
+
+  async listAdminAudit(limit = 50): Promise<AdminAuditRecord[]> {
+    const { results } = await this.db
+      .prepare('SELECT * FROM admin_audit ORDER BY id DESC LIMIT ?')
+      .bind(limit)
+      .all<{
+        id: number;
+        actor_id: number;
+        operation: string;
+        target: string;
+        diff_json: string;
+        status: string;
+        created_at: number;
+      }>();
+    return results.map((r) => ({
+      id: r.id,
+      actorId: r.actor_id,
+      operation: r.operation,
+      target: r.target,
+      diff: JSON.parse(r.diff_json) as Record<string, unknown>,
+      status: r.status,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async createPreviewTicket(kind: string, payloadHash: string, ttlMs = 15 * 60_000): Promise<string> {
+    const ticket = crypto.randomUUID();
+    const now = Date.now();
+    await this.db.prepare('DELETE FROM preview_tickets WHERE expires_at < ?').bind(now).run();
+    await this.db
+      .prepare('INSERT INTO preview_tickets (ticket, kind, payload_hash, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(ticket, kind, payloadHash, now + ttlMs)
+      .run();
+    return ticket;
+  }
+
+  async consumePreviewTicket(ticket: string, kind: string, expectedHash: string): Promise<boolean> {
+    const now = Date.now();
+    const row = await this.db
+      .prepare('SELECT payload_hash, expires_at FROM preview_tickets WHERE ticket = ? AND kind = ?')
+      .bind(ticket, kind)
+      .first<{ payload_hash: string; expires_at: number }>();
+    if (!row || row.expires_at < now || row.payload_hash !== expectedHash) {
+      return false;
+    }
+    await this.db.prepare('DELETE FROM preview_tickets WHERE ticket = ?').bind(ticket).run();
+    return true;
+  }
+
+  async saveBackupSnapshot(createdBy: number | null, payload: unknown, now = Date.now()): Promise<string> {
+    const id = `bk_${now}_${crypto.randomUUID().slice(0, 8)}`;
+    await this.db
+      .prepare('DELETE FROM backup_snapshots WHERE created_at < ?')
+      .bind(now - 7 * 24 * 60 * 60 * 1000)
+      .run();
+    await this.db
+      .prepare('INSERT INTO backup_snapshots (id, created_by, payload_json, created_at) VALUES (?, ?, ?, ?)')
+      .bind(id, createdBy, JSON.stringify(payload), now)
+      .run();
+    return id;
   }
 }

@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { timingSafeEqualString } from './auth/miniapp';
-import { Repository } from './db/repository';
 import { ChatCoordinator } from './do/chat-coordinator';
 import type { Env } from './env';
+import { runScheduledMaintenance } from './handlers/cron';
 import { processTelegramUpdate } from './handlers/webhook';
 import { securityHeadersMiddleware } from './routes/middleware';
 import { createMiniappAdminRoutes } from './routes/miniapp-admin';
@@ -56,7 +56,6 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-    const repo = new Repository(env.DB);
-    await repo.purgeExpiredTurnstileIndex(Date.now());
+    await runScheduledMaintenance(env);
   },
 };

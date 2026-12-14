@@ -4,6 +4,7 @@ export interface Env {
   DB: D1Database;
   CHAT_COORDINATOR: DurableObjectNamespace<ChatCoordinator>;
   ASSETS?: Fetcher;
+  AI?: Ai;
 
   // Secrets (injected via `wrangler secret put` or `.dev.vars`)
   BOT_TOKEN: string;

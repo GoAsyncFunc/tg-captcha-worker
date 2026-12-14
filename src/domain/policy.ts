@@ -15,7 +15,7 @@ export const DEFAULT_POLICY: GroupPolicy = {
   global_timeout_user_blacklist_remove: 600,
 };
 
-const VALID_CHALLENGE_TYPES = new Set<ChallengeType>(['math', 'recaptcha']);
+const VALID_CHALLENGE_TYPES = new Set<ChallengeType>(['math', 'recaptcha', 'channel', 'choice']);
 const VALID_FAILED_ACTIONS = new Set<FailedAction>(['kick', 'ban']);
 
 export class PolicyValidationError extends Error {

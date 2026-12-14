@@ -196,12 +196,57 @@ export class TelegramClient {
     });
   }
 
-  banChatMember(chatId: number, userId: number, options: { until_date?: number } = {}): Promise<boolean> {
+  banChatMember(chatId: number, userId: number, options: { until_date?: number; revoke_messages?: boolean } = {}): Promise<boolean> {
     return this.call<boolean>('banChatMember', {
       chat_id: chatId,
       user_id: userId,
       ...options,
     });
+  }
+
+  unbanChatMember(chatId: number, userId: number, onlyIfBanned = true): Promise<boolean> {
+    return this.call<boolean>('unbanChatMember', {
+      chat_id: chatId,
+      user_id: userId,
+      only_if_banned: onlyIfBanned,
+    });
+  }
+
+  setChatPermissions(
+    chatId: number,
+    permissions: TgChatPermissions,
+    useIndependent = false,
+  ): Promise<boolean> {
+    return this.call<boolean>('setChatPermissions', {
+      chat_id: chatId,
+      permissions,
+      use_independent_chat_permissions: useIndependent,
+    });
+  }
+
+  getChatMemberCount(chatId: number): Promise<number> {
+    return this.call<number>('getChatMemberCount', { chat_id: chatId });
+  }
+
+  getWebhookInfo(): Promise<{
+    url: string;
+    pending_update_count: number;
+    last_error_date?: number;
+    last_error_message?: string;
+  }> {
+    return this.call('getWebhookInfo');
+  }
+
+  getFile(fileId: string): Promise<{ file_id: string; file_unique_id: string; file_size?: number; file_path?: string }> {
+    return this.call('getFile', { file_id: fileId });
+  }
+
+  async downloadFileBytes(filePath: string, maxBytes = 2 * 1024 * 1024): Promise<Uint8Array | null> {
+    const url = `${this.apiBase}/file/bot${this.token}/${filePath.replace(/^\/+/, '')}`;
+    const res = await this.fetcher(url);
+    if (!res.ok) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.byteLength <= maxBytes ? buf : null;
   }
 
   banChatSenderChat(chatId: number, senderChatId: number): Promise<boolean> {

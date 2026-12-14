@@ -13,6 +13,7 @@ export interface TgChat {
   username?: string;
   first_name?: string;
   last_name?: string;
+  bio?: string;
   linked_chat_id?: number;
   permissions?: TgChatPermissions;
 }
@@ -42,12 +43,66 @@ export interface TgChatMember {
   can_restrict_members?: boolean;
 }
 
+export interface TgMessageEntity {
+  type: string;
+  offset: number;
+  length: number;
+  url?: string;
+  user?: TgUser;
+}
+
+export interface TgPhotoSize {
+  file_id: string;
+  file_unique_id: string;
+  width: number;
+  height: number;
+  file_size?: number;
+}
+
+export interface TgPollOption {
+  text: string;
+  text_entities?: TgMessageEntity[];
+}
+
+export interface TgPoll {
+  question: string;
+  question_entities?: TgMessageEntity[];
+  options: TgPollOption[];
+  explanation?: string;
+  explanation_entities?: TgMessageEntity[];
+}
+
+export interface TgChecklist {
+  title?: string;
+  title_entities?: TgMessageEntity[];
+  tasks?: Array<{ text?: string; text_entities?: TgMessageEntity[] }>;
+}
+
+export interface TgContact {
+  phone_number?: string;
+  first_name?: string;
+  last_name?: string;
+  vcard?: string;
+}
+
+export interface TgVenue {
+  title?: string;
+  address?: string;
+}
+
+export interface TgChatInviteLink {
+  invite_link: string;
+  name?: string;
+  creator?: TgUser;
+}
+
 export interface TgChatMemberUpdated {
   chat: TgChat;
   from: TgUser;
   date: number;
   old_chat_member: TgChatMember;
   new_chat_member: TgChatMember;
+  invite_link?: TgChatInviteLink;
   via_join_request?: boolean;
   via_chat_folder_invite_link?: boolean;
 }
@@ -79,15 +134,33 @@ export interface TgChatShared {
 export interface TgMessage {
   message_id: number;
   date: number;
+  edit_date?: number;
   chat: TgChat;
   from?: TgUser;
   sender_chat?: TgChat;
   text?: string;
   caption?: string;
+  entities?: TgMessageEntity[];
+  caption_entities?: TgMessageEntity[];
+  reply_markup?: TgInlineKeyboardMarkup;
   reply_to_message?: TgMessage;
   new_chat_members?: TgUser[];
   left_chat_member?: TgUser;
   forward_origin?: TgMessageOrigin;
+  forward_date?: number;
+  via_bot?: TgUser;
+  photo?: TgPhotoSize[];
+  video?: { file_id: string; file_unique_id: string };
+  animation?: { file_id: string; file_unique_id: string };
+  document?: { file_id: string; file_unique_id: string; mime_type?: string };
+  audio?: { file_id: string; file_unique_id: string };
+  voice?: { file_id: string; file_unique_id: string };
+  video_note?: { file_id: string; file_unique_id: string };
+  sticker?: { file_id: string; file_unique_id: string };
+  poll?: TgPoll;
+  checklist?: TgChecklist;
+  contact?: TgContact;
+  venue?: TgVenue;
   chat_shared?: TgChatShared;
   // Bot API 10.0 Guest Mode fields
   guest_bot_caller_user?: TgUser;
@@ -107,6 +180,7 @@ export interface TgCallbackQuery {
 export interface TgUpdate {
   update_id: number;
   message?: TgMessage;
+  edited_message?: TgMessage;
   callback_query?: TgCallbackQuery;
   chat_member?: TgChatMemberUpdated;
   chat_join_request?: TgChatJoinRequest;

@@ -15,9 +15,11 @@ import {
   formatUtcTimestamp,
   MESSAGES,
 } from '../domain/messages';
+import { sha256Hex } from '../domain/operations';
 import { parseRuntimeConfig, type Env } from '../env';
 import { sendAuditLog } from '../services/audit';
 import { applyFailedAction, canRestrictMembers } from '../services/permissions';
+import { checkCasListed } from '../services/screening';
 import {
   FULL_MEMBER_PERMISSIONS,
   RESTRICTED_PERMISSIONS,
@@ -28,10 +30,14 @@ import type {
   TgCallbackQuery,
   TgChatJoinRequest,
   TgChatMemberUpdated,
+  TgInlineKeyboardMarkup,
   TgMessage,
 } from '../telegram/types';
-import type { ChallengeSession } from '../types';
+import type { ChallengeKind, ChallengeSession } from '../types';
+import { maybeShowBanAppealEntry } from './appeals';
 import { parseConfigStartPayload, sendMiniappEntry } from './config';
+import { dispatchBanWithFederation } from './federation';
+import { sendWelcomeOnVerified } from './welcome';
 
 function botIdFromToken(token: string): number | null {
   const prefix = token.split(':')[0];
@@ -59,13 +65,52 @@ export async function restoreMemberPermissions(
   });
 }
 
+function channelGroupKeyboard(
+  channel: string,
+  choices: number[] | null,
+  approveLabel: string,
+  refuseLabel: string,
+): TgInlineKeyboardMarkup {
+  const rows = [
+    [{ text: `📢 打开频道 ${channel}`, url: `https://t.me/${channel.replace(/^@/, '')}` }],
+    [{ text: '✅ 我已加入，完成验证', callback_data: 'verify:channel' }],
+  ];
+  if (choices && choices.length > 0) {
+    rows.push(choices.map((c) => ({ text: String(c), callback_data: String(c) })));
+  }
+  rows.push([
+    { text: approveLabel, callback_data: '+' },
+    { text: refuseLabel, callback_data: '-' },
+  ]);
+  return { inline_keyboard: rows };
+}
+
+function channelJoinRequestKeyboard(
+  channel: string,
+  chatId: number,
+  choices: number[] | null,
+): TgInlineKeyboardMarkup {
+  const rows = [
+    [{ text: `📢 打开频道 ${channel}`, url: `https://t.me/${channel.replace(/^@/, '')}` }],
+    [{ text: '✅ 我已加入，完成验证', callback_data: `verify:channel|${chatId}` }],
+  ];
+  if (choices && choices.length > 0) {
+    rows.push(choices.map((c) => ({ text: String(c), callback_data: `${c}|${chatId}` })));
+  }
+  return { inline_keyboard: rows };
+}
+
 export async function handleStartCommand(
   env: Env,
   client: TelegramClient,
+  repo: Repository,
   message: TgMessage,
   arg: string | null,
 ): Promise<void> {
   if (!message.from || !arg) {
+    if (await maybeShowBanAppealEntry(env, client, repo, message)) {
+      return;
+    }
     await client.sendMessage(message.chat.id, MESSAGES.start_message);
     return;
   }
@@ -109,15 +154,23 @@ export async function handleChatJoinRequest(
   request: TgChatJoinRequest,
 ): Promise<void> {
   const chatId = request.chat.id;
+  const chatTitle = request.chat.title || String(chatId);
   const user = request.from;
   const userId = user.id;
   const coordinator = getChatCoordinator(env, chatId);
+  await repo.registerGroup(chatId, chatTitle).catch(() => {});
 
   if (await coordinator.containsUser(userId)) {
     return;
   }
 
-  const policy = await repo.getEffectivePolicy(chatId);
+  const [policy, guard] = await Promise.all([repo.getEffectivePolicy(chatId), coordinator.getGuardPolicy()]);
+  if (guard.cas_enabled && (await checkCasListed(userId, coordinator))) {
+    await client.declineChatJoinRequest(chatId, userId).catch(() => {});
+    await sendAuditLog(env, client, `#CAS_DECLINED\n群组: ${chatTitle} (${chatId})\n用户: ${user.first_name} (${userId})`);
+    return;
+  }
+
   const cfg = parseRuntimeConfig(env);
   const now = Date.now();
   const expiresAt = now + policy.challenge_timeout * 1000;
@@ -125,7 +178,15 @@ export async function handleChatJoinRequest(
   let messageId: number | null = null;
   let answer: number | null = null;
   let turnstileId: string | null = null;
-  const kind = policy.challenge_type === 'recaptcha' ? 'turnstile' : 'math';
+
+  const useChannel =
+    (policy.challenge_type === 'channel' || policy.challenge_type === 'choice') && Boolean(guard.verification_channel);
+  const kind: ChallengeKind =
+    policy.challenge_type === 'recaptcha'
+      ? 'turnstile'
+      : useChannel
+        ? policy.challenge_type
+        : 'math';
 
   if (kind === 'turnstile') {
     turnstileId = newTurnstileId();
@@ -140,9 +201,22 @@ export async function handleChatJoinRequest(
     } catch (err) {
       if (err instanceof TelegramApiError && err.isUserBlocked) {
         await sendAuditLog(env, client, `用户 ${userId} 屏蔽了机器人，无法发送验证消息`);
-      } else {
-        console.warn('Failed to send private turnstile challenge', { userId, chatId, error: String(err) });
       }
+    }
+  } else if (kind === 'channel' || kind === 'choice') {
+    const math = kind === 'choice' ? createMathChallenge() : null;
+    answer = math ? math.answer : null;
+    const text =
+      kind === 'choice' && math
+        ? `请在 ${policy.challenge_timeout} 秒内任选一种方式完成验证：\n1️⃣ 加入频道 ${guard.verification_channel} 后点「✅ 我已加入」\n2️⃣ 回答：${math.question}`
+        : `请在 ${policy.challenge_timeout} 秒内加入频道 ${guard.verification_channel}，然后点击下方「✅ 我已加入」完成验证。`;
+    try {
+      const sent = await client.sendMessage(request.user_chat_id || userId, text, {
+        reply_markup: channelJoinRequestKeyboard(guard.verification_channel, chatId, math?.choices ?? null),
+      });
+      messageId = sent.message_id;
+    } catch {
+      // User may have blocked bot
     }
   } else {
     const math = createMathChallenge();
@@ -157,12 +231,8 @@ export async function handleChatJoinRequest(
         { reply_markup: mathJoinRequestKeyboard(math.choices, chatId) },
       );
       messageId = sent.message_id;
-    } catch (err) {
-      if (err instanceof TelegramApiError && err.isUserBlocked) {
-        console.info('Join request user blocked bot', { userId, chatId });
-      } else {
-        console.warn('Failed to send private math challenge', { userId, chatId, error: String(err) });
-      }
+    } catch {
+      // User may have blocked bot
     }
   }
 
@@ -171,7 +241,7 @@ export async function handleChatJoinRequest(
     kind,
     chatId,
     userId,
-    chatTitle: request.chat.title || String(chatId),
+    chatTitle,
     messageId,
     answer,
     turnstileId,
@@ -207,6 +277,7 @@ export async function handleChatMemberUpdated(
 
   const chatId = update.chat.id;
   const chatTitle = update.chat.title || String(chatId);
+  await repo.registerGroup(chatId, chatTitle).catch(() => {});
   const target = update.new_chat_member.user;
   const selfId = botIdFromToken(env.BOT_TOKEN);
 
@@ -232,11 +303,50 @@ export async function handleChatMemberUpdated(
   }
 
   const userId = target.id;
-  const policy = await repo.getEffectivePolicy(chatId);
   const coordinator = getChatCoordinator(env, chatId);
+  await coordinator.rememberMember(target);
+  await coordinator.incrementCounter('joins', 1);
+
+  // Record invite link stats (hashed, never storing raw private links)
+  if (update.invite_link?.invite_link) {
+    const hash = (await sha256Hex(update.invite_link.invite_link)).slice(0, 16);
+    await coordinator.recordInviteJoin(hash, update.invite_link.name || '未命名邀请链接');
+  }
+
+  const [policy, guard] = await Promise.all([repo.getEffectivePolicy(chatId), coordinator.getGuardPolicy()]);
   const now = Date.now();
 
-  // Global timeout blacklist check (confirmed cooldown semantics: kick if within cooldown window, else release)
+  // Auto Raid detection on burst joins
+  if (guard.raid_auto_enabled) {
+    const triggered = await coordinator.recordRaidJoin(guard.raid_join_limit, guard.raid_duration_minutes);
+    if (triggered) {
+      await sendAuditLog(
+        env,
+        client,
+        `🚨 #RAID_MODE\n群组 ${chatTitle} (${chatId}) 60 秒内入群突增，已自动开启应急防轰炸 ${guard.raid_duration_minutes} 分钟。`,
+      );
+    }
+  }
+
+  // CAS public anti-spam screening before issuing challenge
+  if (guard.cas_enabled && (await checkCasListed(userId, coordinator))) {
+    await dispatchBanWithFederation({
+      env,
+      client,
+      repo,
+      sourceChatId: chatId,
+      sourceChatTitle: chatTitle,
+      userId,
+      userName: target.first_name,
+      action: 'cas-join-ban',
+      reason: '入群命中 CAS 全网广告号黑名单',
+      messageExcerpt: '',
+      triggerFederation: true,
+    });
+    return;
+  }
+
+  // Global timeout blacklist check (kick if within cooldown window, else release)
   if (policy.enable_global_blacklist) {
     const blacklisted = await repo.getBlacklistUser(userId);
     if (blacklisted) {
@@ -317,7 +427,15 @@ export async function handleChatMemberUpdated(
   let turnstileId: string | null = null;
   let answer: number | null = null;
   let sent: TgMessage;
-  const kind = policy.challenge_type === 'recaptcha' ? 'turnstile' : 'math';
+
+  const useChannel =
+    (policy.challenge_type === 'channel' || policy.challenge_type === 'choice') && Boolean(guard.verification_channel);
+  const kind: ChallengeKind =
+    policy.challenge_type === 'recaptcha'
+      ? 'turnstile'
+      : useChannel
+        ? policy.challenge_type
+        : 'math';
 
   try {
     if (kind === 'turnstile') {
@@ -337,6 +455,21 @@ export async function handleChatMemberUpdated(
           ),
         },
       );
+    } else if (kind === 'channel' || kind === 'choice') {
+      const math = kind === 'choice' ? createMathChallenge() : null;
+      answer = math ? math.answer : null;
+      const text =
+        kind === 'choice' && math
+          ? `用户 ${userId}，请在 ${policy.challenge_timeout} 秒内任选一种方式完成验证：\n1️⃣ 加入频道 ${guard.verification_channel} 后点「✅ 我已加入」\n2️⃣ 回答：${math.question}`
+          : `用户 ${userId}，请在 ${policy.challenge_timeout} 秒内加入频道 ${guard.verification_channel}，然后点击「✅ 我已加入」完成验证。`;
+      sent = await client.sendMessage(chatId, text, {
+        reply_markup: channelGroupKeyboard(
+          guard.verification_channel,
+          math?.choices ?? null,
+          MESSAGES.approve_manually,
+          MESSAGES.refuse_manually,
+        ),
+      });
     } else {
       const math = createMathChallenge();
       answer = math.answer;
@@ -386,12 +519,39 @@ export async function handleChatMemberUpdated(
 export async function handlePendingGroupMessage(
   env: Env,
   client: TelegramClient,
+  repo: Repository,
   message: TgMessage,
 ): Promise<boolean> {
   const chatId = message.chat.id;
+  const coordinator = getChatCoordinator(env, chatId);
 
-  // Clean up join/leave service messages
-  if ((message.new_chat_members && message.new_chat_members.length > 0) || message.left_chat_member) {
+  // Member left before finishing verification -> cancel session & remove prompt without blacklisting!
+  if (message.left_chat_member) {
+    const leaving = message.left_chat_member;
+    if (!leaving.is_bot) {
+      await coordinator.incrementCounter('leaves', 1);
+    }
+    if (message.from && message.from.id === leaving.id) {
+      const claimed = await coordinator.claimChallengeByUser(leaving.id);
+      if (claimed && !claimed.joinRequest) {
+        if (claimed.turnstileId) {
+          await repo.deleteTurnstileIndex(claimed.turnstileId).catch(() => {});
+        }
+        if (claimed.messageId !== null) {
+          await client.deleteMessage(chatId, claimed.messageId).catch(() => {});
+        }
+      }
+    }
+    try {
+      await client.deleteMessage(chatId, message.message_id);
+    } catch {
+      // Ignore if bot lacks delete permission
+    }
+    return true;
+  }
+
+  // Clean up join service messages
+  if (message.new_chat_members && message.new_chat_members.length > 0) {
     try {
       await client.deleteMessage(chatId, message.message_id);
     } catch {
@@ -401,7 +561,6 @@ export async function handlePendingGroupMessage(
   }
 
   if (!message.from) return false;
-  const coordinator = getChatCoordinator(env, chatId);
   if (!(await coordinator.containsUser(message.from.id))) {
     return false;
   }
@@ -434,13 +593,109 @@ export async function handleCallbackQuery(
   const data = query.data ?? '';
   if (!data || !query.message) return;
 
-  if (data.includes('|')) {
+  if (data === 'verify:channel' || data.startsWith('verify:channel|')) {
+    await handleChannelVerifyCallback(env, client, repo, query, data);
+  } else if (data.includes('|')) {
     await handlePrivateMathCallback(env, client, query, data);
   } else if (data === '+' || data === '-') {
     await handleAdminCallback(env, client, repo, query, data);
   } else {
     await handleGroupMathCallback(env, client, repo, query, data);
   }
+}
+
+async function handleChannelVerifyCallback(
+  env: Env,
+  client: TelegramClient,
+  repo: Repository,
+  query: TgCallbackQuery,
+  data: string,
+): Promise<void> {
+  if (!query.message) return;
+  const isJoinRequest = data.includes('|');
+  const chatId = isJoinRequest ? Number(data.split('|')[1]) : query.message.chat.id;
+  if (!Number.isSafeInteger(chatId) || chatId >= 0) return;
+
+  const coordinator = getChatCoordinator(env, chatId);
+  const key = isJoinRequest ? `${chatId}|${query.from.id}` : `${chatId}|${query.message.message_id}`;
+  const current = await coordinator.getChallenge(key);
+  if (!current || (current.kind !== 'channel' && current.kind !== 'choice')) {
+    await client.answerCallbackQuery(query.id).catch(() => {});
+    return;
+  }
+  if (query.from.id !== current.userId) {
+    await client.answerCallbackQuery(query.id, MESSAGES.challenge_not_for_you).catch(() => {});
+    return;
+  }
+
+  const guard = await coordinator.getGuardPolicy();
+  if (!guard.verification_channel) {
+    await client.answerCallbackQuery(query.id, '群组未配置验证频道').catch(() => {});
+    return;
+  }
+
+  let subscribed = false;
+  try {
+    const res = await client.call<{ status: string }>('getChatMember', {
+      chat_id: guard.verification_channel,
+      user_id: query.from.id,
+    });
+    subscribed = ['member', 'administrator', 'creator', 'restricted'].includes(res.status);
+  } catch {
+    subscribed = false;
+  }
+
+  if (!subscribed) {
+    await client
+      .answerCallbackQuery(query.id, `请先加入频道 ${guard.verification_channel} 后再点确认`, true)
+      .catch(() => {});
+    return;
+  }
+
+  const session = await coordinator.claimChallenge(key);
+  if (!session) {
+    await client.answerCallbackQuery(query.id).catch(() => {});
+    return;
+  }
+
+  const policy = await repo.getEffectivePolicy(chatId);
+  if (isJoinRequest) {
+    await client.approveChatJoinRequest(chatId, session.userId).catch(() => {});
+    await client
+      .editMessageText(query.message.chat.id, query.message.message_id, MESSAGES.challenge_passed)
+      .catch(() => {});
+  } else {
+    await restoreMemberPermissions(client, chatId, session.userId).catch(() => {});
+    await client.editMessageText(chatId, query.message.message_id, MESSAGES.challenge_passed).catch(() => {});
+    if (policy.delete_passed_challenge) {
+      await coordinator.scheduleDeleteMessage(
+        chatId,
+        query.message.message_id,
+        policy.delete_passed_challenge_interval,
+        `delete-passed:${key}`,
+      );
+    }
+  }
+
+  await sendWelcomeOnVerified({
+    env,
+    client,
+    chatId,
+    chatTitle: session.chatTitle,
+    userId: session.userId,
+    firstName: session.firstName || query.from.first_name,
+  });
+
+  await sendAuditLog(
+    env,
+    client,
+    formatTemplate(MESSAGES.passed_answer, {
+      targetuserid: session.userId,
+      groupid: chatId,
+      grouptitle: session.chatTitle,
+    }),
+  );
+  await client.answerCallbackQuery(query.id, '验证通过！').catch(() => {});
 }
 
 async function handlePrivateMathCallback(
@@ -475,6 +730,14 @@ async function handlePrivateMathCallback(
     await client
       .editMessageText(query.message.chat.id, query.message.message_id, MESSAGES.challenge_passed)
       .catch(() => {});
+    await sendWelcomeOnVerified({
+      env,
+      client,
+      chatId,
+      chatTitle: session.chatTitle,
+      userId: session.userId,
+      firstName: session.firstName || query.from.first_name,
+    });
     await sendAuditLog(
       env,
       client,
@@ -553,6 +816,14 @@ async function handleAdminCallback(
         formatTemplate(MESSAGES.approved, { user: query.from.first_name }),
       )
       .catch(() => {});
+    await sendWelcomeOnVerified({
+      env,
+      client,
+      chatId,
+      chatTitle: session.chatTitle,
+      userId: session.userId,
+      firstName: session.firstName || String(session.userId),
+    });
     if (policy.delete_passed_challenge) {
       await coordinator.scheduleDeleteMessage(
         chatId,
@@ -573,6 +844,7 @@ async function handleAdminCallback(
   } else {
     try {
       await client.banChatMember(chatId, session.userId);
+      await coordinator.recordMemberBan(session.userId, 'manual-refuse-ban');
     } catch (err) {
       if (err instanceof TelegramApiError && err.isPermissionError) {
         await client.answerCallbackQuery(query.id, MESSAGES.bot_no_permission).catch(() => {});
@@ -622,7 +894,7 @@ async function handleGroupMathCallback(
   const key = `${chatId}|${messageId}`;
 
   const current = await coordinator.getChallenge(key);
-  if (!current || current.kind !== 'math') {
+  if (!current || (current.kind !== 'math' && current.kind !== 'choice')) {
     await client.answerCallbackQuery(query.id).catch(() => {});
     return;
   }
@@ -644,6 +916,14 @@ async function handleGroupMathCallback(
   if (correct) {
     await restoreMemberPermissions(client, chatId, session.userId).catch(() => {});
     await client.editMessageText(chatId, messageId, MESSAGES.challenge_passed).catch(() => {});
+    await sendWelcomeOnVerified({
+      env,
+      client,
+      chatId,
+      chatTitle: session.chatTitle,
+      userId: session.userId,
+      firstName: session.firstName || query.from.first_name,
+    });
     await sendAuditLog(
       env,
       client,
@@ -673,6 +953,9 @@ async function handleGroupMathCallback(
       }),
     );
     await applyFailedAction(client, chatId, session.userId, policy.challenge_failed_action);
+    if (policy.challenge_failed_action === 'ban') {
+      await coordinator.recordMemberBan(session.userId, 'verification-failed-ban');
+    }
     if (policy.delete_failed_challenge) {
       await coordinator.scheduleDeleteMessage(
         chatId,

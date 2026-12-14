@@ -21,7 +21,15 @@ describe('Turnstile web verification & IP/ASN block integration', () => {
     const chatId = -1002001;
     const userId = 30001;
     const repo = new Repository(env.DB);
-    // Default policy has challenge_type = 'recaptcha'
+    await repo.saveGroupOverrides(chatId, {
+      challenge_timeout: 60,
+      challenge_timeout_action: 'kick',
+      challenge_failed_action: 'kick',
+      challenge_type: 'recaptcha',
+      enable_global_blacklist: true,
+      enable_ip_reputation: true,
+      block_guest_bots: true,
+    });
     await repo.addIpBlockRule('cidr', '108.187.4.0/24', 'captcha farm', 999001);
     await repo.addIpBlockRule('asn', '138995', 'spam ASN', 999001);
 

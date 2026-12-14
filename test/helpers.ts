@@ -25,6 +25,15 @@ export async function clearDb(): Promise<void> {
     env.DB.prepare('DELETE FROM recaptcha_log'),
     env.DB.prepare('DELETE FROM turnstile_index'),
     env.DB.prepare('DELETE FROM global_settings'),
+    env.DB.prepare('DELETE FROM group_registry'),
+    env.DB.prepare('DELETE FROM ad_samples'),
+    env.DB.prepare('DELETE FROM review_cases'),
+    env.DB.prepare('DELETE FROM federation_groups'),
+    env.DB.prepare('DELETE FROM federation_cases'),
+    env.DB.prepare('DELETE FROM appeals'),
+    env.DB.prepare('DELETE FROM admin_audit'),
+    env.DB.prepare('DELETE FROM preview_tickets'),
+    env.DB.prepare('DELETE FROM backup_snapshots'),
   ]);
 }
 
@@ -36,6 +45,7 @@ export interface TgMockController {
   ): void;
   setTurnstileResult(success: boolean): void;
   setDohAsn(asn: number | null, org?: string): void;
+  setCasListed(userId: number, listed: boolean): void;
   reset(): void;
 }
 
@@ -51,6 +61,7 @@ export function createExternalMocks(): TgMockController {
   let nextMessageId = 1000;
   let turnstileSuccess = true;
   let dohAsn: { number: number; org: string } | null = { number: 13335, org: 'CLOUDFLARENET' };
+  const casMap = new Map<number, boolean>();
 
   const tgPool = fetchMock.get('https://api.telegram.org');
   tgPool
@@ -159,6 +170,20 @@ export function createExternalMocks(): TgMockController {
     })
     .persist();
 
+  const casPool = fetchMock.get('https://api.cas.chat');
+  casPool
+    .intercept({ path: /\/check\?user_id=\d+/, method: 'GET' })
+    .reply((opts) => {
+      const m = /user_id=(\d+)/.exec(String(opts.path));
+      const uid = m ? Number(m[1]) : 0;
+      return {
+        statusCode: 200,
+        data: JSON.stringify({ ok: casMap.get(uid) === true }),
+        responseOptions: { headers: { 'Content-Type': 'application/json' } },
+      };
+    })
+    .persist();
+
   return {
     calls,
     setHandler(method, handler) {
@@ -170,9 +195,13 @@ export function createExternalMocks(): TgMockController {
     setDohAsn(asn, org = 'TEST-ORG') {
       dohAsn = asn === null ? null : { number: asn, org };
     },
+    setCasListed(userId, listed) {
+      casMap.set(userId, listed);
+    },
     reset() {
       calls.length = 0;
       customHandlers.clear();
+      casMap.clear();
       turnstileSuccess = true;
       dohAsn = { number: 13335, org: 'CLOUDFLARENET' };
     },

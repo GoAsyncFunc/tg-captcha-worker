@@ -42,7 +42,7 @@ describe('Mini App chat config & admin panel integration', () => {
     });
     expect(getRes.status).toBe(200);
     const getData = (await getRes.json()) as { policy: { challenge_type: string }; is_bot_admin: boolean };
-    expect(getData.policy.challenge_type).toBe('recaptcha');
+    expect(getData.policy.challenge_type).toBe('math');
     expect(getData.is_bot_admin).toBe(false);
 
     const putRes = await SELF.fetch(`https://captcha.example.com/miniapp/api/chats/${chatId}`, {

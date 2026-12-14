@@ -5,6 +5,7 @@ import { describeRule, matchIpBlockRules, parseIp } from '../domain/ipblock';
 import { escapeHtml, formatTemplate, MESSAGES } from '../domain/messages';
 import { parseRuntimeConfig, type Env } from '../env';
 import { restoreMemberPermissions } from '../handlers/challenge';
+import { sendWelcomeOnVerified } from '../handlers/welcome';
 import { extractCfGeoMeta, formatIpMeta, sendAuditLog } from '../services/audit';
 import { verifyTurnstileToken } from '../services/turnstile';
 import { TelegramClient } from '../telegram/client';
@@ -234,6 +235,14 @@ export function createRecaptchaRoutes(): Hono<{ Bindings: Env }> {
       } else {
         await restoreMemberPermissions(client, claimed.chatId, claimed.userId);
       }
+      await sendWelcomeOnVerified({
+        env: c.env,
+        client,
+        chatId: claimed.chatId,
+        chatTitle: claimed.chatTitle,
+        userId: claimed.userId,
+        firstName: claimed.firstName || String(claimed.userId),
+      });
     } catch (err) {
       console.warn('Failed to approve/unrestrict after Turnstile pass', {
         challengeId,

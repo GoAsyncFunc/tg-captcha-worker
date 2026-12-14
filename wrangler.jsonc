@@ -32,8 +32,11 @@
       "new_sqlite_classes": ["ChatCoordinator"]
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "triggers": {
-    "crons": ["0 4 * * *"]
+    "crons": ["*/5 * * * *"]
   },
   "vars": {
     "BOT_USERNAME": "your_bot_username",

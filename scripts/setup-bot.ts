@@ -37,13 +37,16 @@ async function main(): Promise<void> {
   await tg('setWebhook', {
     url: webhookUrl,
     secret_token: WEBHOOK_SECRET,
-    allowed_updates: ['message', 'callback_query', 'chat_member', 'chat_join_request'],
+    allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'chat_join_request'],
   });
   console.log(`Webhook set to ${webhookUrl}`);
 
   await tg('setMyCommands', {
     commands: [
       { command: 'config', description: '群管理员打开群组配置面板' },
+      { command: 'status', description: '查看群防策略与机器人权限' },
+      { command: 'rules', description: '查看本群群规' },
+      { command: 'report', description: '回复可疑消息向管理员举报' },
       { command: 'help', description: '机器人介绍' },
     ],
     scope: { type: 'all_group_chats' },

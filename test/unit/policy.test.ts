@@ -54,6 +54,6 @@ describe('policy domain', () => {
     );
     expect(patched.challenge_timeout).toBe(90);
     expect(patched.global_timeout_user_blacklist_remove).toBe(1800);
-    expect(patched.challenge_type).toBe('recaptcha');
+    expect(patched.challenge_type).toBe('math');
   });
 });

@@ -1,8 +1,79 @@
-export type ChallengeType = 'math' | 'recaptcha';
+export type ChallengeType = 'math' | 'recaptcha' | 'channel' | 'choice';
 export type FailedAction = 'kick' | 'ban';
-export type ChallengeKind = 'math' | 'turnstile' | 'auto_kick';
+export type ChallengeKind = 'math' | 'turnstile' | 'channel' | 'choice' | 'auto_kick';
+export type GuestBotMode = 'block_all' | 'filter_only' | 'off';
 export type RecaptchaLogAction = 'PageVisit' | 'Failed' | 'Passed' | 'Blocked';
 export type IpRuleKind = 'cidr' | 'asn';
+export type SampleKind = 'text' | 'domain' | 'photo';
+export type SampleStatus = 'pending' | 'active' | 'disabled';
+export type CaseVerdict = 'advertisement' | 'normal';
+export type AppealStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AdSampleRecord {
+  id: number;
+  kind: SampleKind;
+  value: string;
+  label: string;
+  status: SampleStatus;
+  createdBy: number | null;
+  createdAt: number;
+  reviewedAt: number | null;
+  hits: number;
+}
+
+export interface ReviewCaseRecord {
+  id: number;
+  verdict: CaseVerdict;
+  textRedacted: string;
+  compact: string;
+  sourceChatId: number | null;
+  createdBy: number | null;
+  createdAt: number;
+}
+
+export interface FederationGroupState {
+  chatId: number;
+  status: 'pending' | 'retrying' | 'success' | 'failed' | 'cancelled' | 'skipped';
+  owned: boolean;
+  error?: string;
+  undoStatus?: 'pending' | 'success' | 'failed' | 'skipped';
+  undoError?: string;
+}
+
+export interface FederationCaseRecord {
+  id: string;
+  userId: number;
+  sourceChatId: number;
+  sampleIds: number[];
+  reason: string;
+  messageExcerpt: string;
+  reversed: boolean;
+  groups: FederationGroupState[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AppealRecord {
+  id: string;
+  userId: number;
+  chatId: number;
+  banAction: string;
+  reasonText: string;
+  status: AppealStatus;
+  handledBy: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminAuditRecord {
+  id: number;
+  actorId: number;
+  operation: string;
+  target: string;
+  diff: Record<string, unknown>;
+  status: string;
+  createdAt: number;
+}
 
 export interface GroupPolicy {
   challenge_timeout: number;

@@ -10,6 +10,7 @@ import {
 import { ChatUnavailableError, fetchMemberRights } from '../services/permissions';
 import { TelegramApiError, type TelegramClient } from '../telegram/client';
 import type { TgChat, TgMessage, TgUser } from '../telegram/types';
+import { handleGroupModeration } from './moderation';
 
 const HANDLED_SECONDS = 300;
 const NOTICE_DELETE_SECONDS = 60;
@@ -82,8 +83,13 @@ export async function handleGuestBotMessage(
   if (!caller) return false;
 
   const chatId = message.chat.id;
-  const policy = await repo.getEffectivePolicy(chatId);
-  if (!policy.block_guest_bots) {
+  const coordinator = getChatCoordinator(env, chatId);
+  const [policy, guard] = await Promise.all([repo.getEffectivePolicy(chatId), coordinator.getGuardPolicy()]);
+  if (!policy.block_guest_bots || guard.guest_bot_mode === 'off') {
+    return true;
+  }
+  if (guard.guest_bot_mode === 'filter_only') {
+    await handleGroupModeration(env, client, repo, message, { guestFilterOnly: true });
     return true;
   }
 
@@ -100,7 +106,6 @@ export async function handleGuestBotMessage(
     deleted = false;
   }
 
-  const coordinator = getChatCoordinator(env, chatId);
   const firstTime = await coordinator.claimGuestBotCaller(caller.callerId, HANDLED_SECONDS);
   if (!firstTime) {
     // Caller already handled within 5 minutes (same message can summon up to 3 guest bots): only ban the bot
